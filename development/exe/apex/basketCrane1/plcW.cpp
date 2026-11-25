@@ -40,6 +40,11 @@ plcWidgetClass::plcWidgetClass(QWidget *p):QWidget()
 	toPosLabel->setMinimumHeight(30);
 	mainLayout->addWidget(toPosLabel);
 
+	basketNumberLabel = new QLabel(tr("  Basket -"));
+	basketNumberLabel->setStyleSheet("QLabel{color:#000099;background:#ffffff;padding-left:6px;border-bottom:1px solid #64748b;}");
+	basketNumberLabel->setMinimumHeight(30);
+	mainLayout->addWidget(basketNumberLabel);
+
 	stopLabel=new QLabel("...");		 stopLabel->setStyleSheet("QLabel{color:#334155;background:#f8fafc;padding-left:6px;border-bottom:1px solid #64748b;}");stopLabel->setMinimumHeight(30);mainLayout->addWidget(stopLabel);
 	status0Label=new QLabel("...");  status0Label->setStyleSheet("QLabel{color:#334155;background:#f8fafc;padding-left:6px;border-bottom:1px solid #64748b;}");status0Label->setMinimumHeight(30);mainLayout->addWidget(status0Label);
 	status1Label=new QLabel("...");  status1Label->setStyleSheet("QLabel{color:#334155;background:#f8fafc;padding-left:6px;border-bottom:1px solid #64748b;}");status1Label->setMinimumHeight(30);mainLayout->addWidget(status1Label);
@@ -141,6 +146,10 @@ void plcWidgetClass::setFromPosLabelText(QString str)
 void plcWidgetClass::setToPosLabelText(QString str)
 {
 	toPosLabel->setText(str);
+}
+void plcWidgetClass::setBasketNumber(int number)
+{
+	basketNumberLabel->setText(number > 0 ? tr("  Basket %1").arg(number) : tr("  Basket -"));
 }
 void plcWidgetClass::setStopLabelText(QString str,QString style)
 {

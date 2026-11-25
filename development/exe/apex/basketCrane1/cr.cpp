@@ -251,6 +251,16 @@ void craneClass::setallPositions(allPositionsClass *all)
 }
 
 /////////////////////////////////
+int craneClass::getMissionBasketNumber() const
+{
+	// The basket moves from the source onto the crane during pickup.
+	if (myBasketPos && myBasketPos->hasBasket())
+		return myBasketPos->getBasketNumber();
+	if (activeFromBasketPos && activeToBasketPos && activeFromBasketPos->hasBasket())
+		return activeFromBasketPos->getBasketNumber();
+	return 0;
+}
+
 bool craneClass::getHasActiveMission()
 {
 	return hasActiveMission;

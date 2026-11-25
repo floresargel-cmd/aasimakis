@@ -148,6 +148,7 @@
     <ClInclude Include="..\pass.h" />
     <ClInclude Include="..\pl.h" />
     <ClInclude Include="..\plcDlg.h" />
+    <ClInclude Include="..\plcBitAlert.h" />
     <ClInclude Include="..\plcM.h" />
     <ClInclude Include="..\plcW.h" />
     <ClInclude Include="..\uglyfont.h" />

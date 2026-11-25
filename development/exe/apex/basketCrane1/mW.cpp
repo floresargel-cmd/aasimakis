@@ -1129,6 +1129,7 @@ void mainWindowClass::signalFromCranePlcSlot(QString table,int index,QString val
 
 	openGLWidget->signalFromCranePlc(table, index, value);
 	plcWidget->signalFromCranePlc(table, index, value);
+	plcWidget->setBasketNumber(openGLWidget->getMissionBasketNumber());
 
 	if (table == "N20")
 	{
@@ -1628,6 +1629,7 @@ void mainWindowClass::plcDlgSlot()
 
 void mainWindowClass::onMainTimer()
 {
+	plcWidget->setBasketNumber(openGLWidget->getMissionBasketNumber());
 	// LOG("mW.cpp", "onMainTimer()");
 	if (theOneBCToRuleThemAll) {
 		setWindowTitle(tr("apex basketCrane, assimakis sa ", "main window title..") + QDateTime::currentDateTime().toString("yyyy-MM-dd") + QTime::currentTime().toString(" hh:mm:ss"));

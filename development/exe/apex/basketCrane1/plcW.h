@@ -24,6 +24,7 @@ class plcWidgetClass : public QWidget
 	QLabel						*fromPosLabel;
 	QLabel						*stopLabel;
 	QLabel						*toPosLabel;
+	QLabel						*basketNumberLabel;
 	QLabel						*status0Label;
 	QLabel						*status1Label;
 	QLabel						*status2Label;
@@ -41,6 +42,7 @@ public:
 
 	void setFromPosLabelText(QString str);
 	void setToPosLabelText(QString str);
+	void setBasketNumber(int number);
 	void setStopLabelText(QString str,QString style);
 	void setStatus0LabelText(QString str,QString style);
 	void setStatus1LabelText(QString str,QString style);

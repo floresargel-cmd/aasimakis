@@ -80,6 +80,11 @@ openGLWidgetClass::~openGLWidgetClass()
 	delete allPositions;
 }
 
+int openGLWidgetClass::getMissionBasketNumber() const
+{
+	return crane->getMissionBasketNumber();
+}
+
 float openGLWidgetClass::getCraneX()
 {
 	return crane->getPlcX();

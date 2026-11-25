@@ -1,3 +1,3 @@
 #pragma once
 
-#define APEX_BASKET_CRANE_VERSION "5.6.60"
+#define APEX_BASKET_CRANE_VERSION "5.6.68"

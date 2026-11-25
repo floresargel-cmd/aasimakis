@@ -1,5 +1,6 @@
 #include "plcDlg.h"
 #include "configuration/ConfigurationManager.h"
+#include "plcBitAlert.h"
 
 QVector<QProcess*> externalProcessesVector;
 static QMap<QString, tuxipClass*> g_tuxConnections;
@@ -86,6 +87,19 @@ plcDialogClass::plcDialogClass(plcWidgetClass *plcWidget_)
 
 	LOG("TUX_PLC_COMMS - oven2", newOvenAddress);
 	tuxIpNewOven = getOrCreateTuxConnection(newOvenAddress, plcSettings.NewOvenDescription());
+
+	// This alarm always belongs to this IP, even if the configured crane IP changes.
+	tuxipClass* alertPlc = getOrCreateTuxConnection("20.20.20.10", "B3[0].8 alert");
+	PlcBitAlert* bitAlert = new PlcBitAlert([alertPlc]() {
+		if (alertPlc->getHasError() || alertPlc->getIsOnEmulationMode())
+			return false;
+		alertPlc->writeBit("B3", 0, 8, false);
+		return true;
+	}, this);
+	connect(alertPlc, &tuxipClass::dataInPlcChangedSignal, bitAlert,
+		[bitAlert](QString ip, QString table, int index, QVariant value) {
+			bitAlert->observe(ip, table, index, value);
+		});
 #endif
 
 #ifdef VB_PLC_COMMS
@@ -177,6 +191,8 @@ void plcDialogClass::addTables()
 		? plcSettings.EnabledPollingMilliseconds()
 		: plcSettings.StandbyPollingMilliseconds();
 	// DMS basket-ID register is needed for both active and standby connections.
+	tuxipClass* alertPlc = g_tuxConnections.value("20.20.20.10");
+	alertPlc->addTable("B3", plcTableClass::TYPE_INT, 0, 0, 750);
 	tuxIpConveyors->addTable("N12", plcTableClass::TYPE_INT, 5, 5, pollingMs);
 	if (theOneBCToRuleThemAll) {
 		tuxIpCrane->addTable("N20", plcTableClass::TYPE_INT, 0, 24, pollingMs);
@@ -202,6 +218,7 @@ void plcDialogClass::addTables()
 	tuxIpCrane->setIsAutoUpdatingFromPlc(true);
 	tuxIpConveyors->setIsAutoUpdatingFromPlc(true);
 	tuxIpNewOven->setIsAutoUpdatingFromPlc(true);
+	alertPlc->setIsAutoUpdatingFromPlc(true);
 }
 
 void plcDialogClass::showTuxServerCommsDialog()

@@ -52,6 +52,7 @@ public:
 	float getCraneX();
 	float getCraneY();
 	float getCraneZ();
+	int getMissionBasketNumber() const;
 	//
 	void setAutoMode(bool check);
 	int getBasketTableIdOfScrapBasketPos();
