@@ -17,7 +17,7 @@ public:
     explicit PlcBitAlert(const std::function<bool()>& reset, QWidget* parent = 0)
         : QDialog(parent), active(false), clearRequested(false), requestReset(reset)
     {
-        setWindowTitle(tr("Operator attention required"));
+        setWindowTitle(tr("BC1 \xE2\x80\x93 Load Position Not Cleared"));
         setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
         setMinimumWidth(420);
         setModal(false);
@@ -79,7 +79,7 @@ public:
         active = true;
         clearRequested = false;
         resetButton->setEnabled(true);
-        message->setText(tr("An equipment alert is active.\n\nSelect Clear Alert to clear the alert and close this message."));
+        message->setText(tr("BC1 \xE2\x80\x93 Load Position Not Cleared\n\nSelect Clear Alert to clear the alert and close this message."));
         show();
         raise();
         activateWindow();
