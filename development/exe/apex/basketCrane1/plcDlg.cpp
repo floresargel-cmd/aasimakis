@@ -93,7 +93,7 @@ plcDialogClass::plcDialogClass(plcWidgetClass *plcWidget_)
 	PlcBitAlert* bitAlert = new PlcBitAlert([alertPlc]() {
 		if (alertPlc->getHasError() || alertPlc->getIsOnEmulationMode())
 			return false;
-		alertPlc->writeBit("B3", 0, 8, false);
+		alertPlc->writeBit("B3", 0, 9, true);
 		return true;
 	}, this);
 	connect(alertPlc, &tuxipClass::dataInPlcChangedSignal, bitAlert,

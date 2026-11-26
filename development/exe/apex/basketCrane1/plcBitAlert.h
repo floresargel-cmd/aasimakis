@@ -34,12 +34,6 @@ public:
             resetButton->setEnabled(true);
         });
         connect(resetButton, &QPushButton::clicked, this, [this]() {
-            // A previously reported alert still needs operator acknowledgement,
-            // even if the equipment has already cleared the signal itself.
-            if (!active) {
-                hide();
-                return;
-            }
             clearRequested = true;
             resetButton->setEnabled(false);
             message->setText(tr("Resetting the alert...\n\nPlease wait for confirmation from the equipment."));
@@ -49,6 +43,11 @@ public:
                 confirmationTimer.stop();
                 message->setText(tr("The equipment cannot be reached, so the alert could not be reset.\n\nTry again when the connection is restored. If the problem continues, contact maintenance."));
                 resetButton->setEnabled(true);
+            } else if (!active) {
+                // Send the PLC acknowledgement even if bit 8 already cleared.
+                clearRequested = false;
+                confirmationTimer.stop();
+                hide();
             }
         });
     }

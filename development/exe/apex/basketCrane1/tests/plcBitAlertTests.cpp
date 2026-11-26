@@ -48,13 +48,13 @@ int main(int argc, char** argv)
     report(1);
     check(alert.isVisible(), "external clear still requires operator acknowledgement");
     reset->click();
-    check(!alert.isVisible() && writes == 0, "Clear Alert acknowledges an already cleared signal");
+    check(!alert.isVisible() && writes == 1, "Clear Alert writes acknowledgement even for an already cleared signal");
     report(256);
     check(alert.isVisible(), "next activation alerts again");
     reset->click();
-    check(writes == 1 && !reset->isEnabled() && alert.isVisible(), "reset waits for confirmation");
+    check(writes == 2 && !reset->isEnabled() && alert.isVisible(), "reset waits for confirmation");
     reset->click();
-    check(writes == 1, "pending reset prevents duplicate writes");
+    check(writes == 2, "pending reset prevents duplicate writes");
     report(0);
     check(!alert.isVisible(), "zero update closes popup");
     report(256);
