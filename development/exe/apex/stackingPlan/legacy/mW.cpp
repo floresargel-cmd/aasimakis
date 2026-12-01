@@ -73,7 +73,7 @@ void createTable(QString tableName, QStringList colNames, QStringList colTypes)
 			stmnt += ",";
 	}
 	stmnt += ")";
-	SqlHelper::ExecQuery(stmnt, MAIN_DB_CONNECTION);
+	SqlHelper::ExecQuery(stmnt, STACKPLAN_MAIN_DB_CONNECTION);
 }
 
 mainWindowClass::mainWindowClass(

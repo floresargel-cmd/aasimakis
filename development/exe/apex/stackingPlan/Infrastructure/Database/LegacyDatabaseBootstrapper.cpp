@@ -208,7 +208,7 @@ namespace StackingPlan
 
 			bool LegacyDatabaseBootstrapper::ExecuteOnMain(const QString& sql)
 			{
-				QSqlDatabase db = QSqlDatabase::database(MAIN_DB_CONNECTION);
+				QSqlDatabase db = QSqlDatabase::database(STACKPLAN_MAIN_DB_CONNECTION);
 				QSqlQuery query(db);
 
 				if (!query.exec(sql))
@@ -246,7 +246,7 @@ namespace StackingPlan
 
 			QString LegacyDatabaseBootstrapper::ExecuteScalarOnMain(const QString& sql)
 			{
-				QSqlDatabase db = QSqlDatabase::database(MAIN_DB_CONNECTION);
+				QSqlDatabase db = QSqlDatabase::database(STACKPLAN_MAIN_DB_CONNECTION);
 				QSqlQuery query(db);
 
 				if (!query.exec(sql))

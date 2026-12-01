@@ -2,6 +2,10 @@
 #include "../Application/Services/LegacyRuntimeContext.h"
 #include "LegacyGlobalState.h"
 
+// Required by the shared tcpTux transport. This application does not use
+// the basket-crane host activation workflow, so leave that transport disabled.
+bool theOneBCToRuleThemAll = false;
+
 namespace LegacyGlobals
 {
 	bool HavePlcComms = false;

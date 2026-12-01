@@ -28,11 +28,168 @@
 #include "../../../../libs/#qt/qt.5.7.0.static.x32/qtbase/src/corelib/tools/qstringlist.h"
 #include "../../../../libs/#qt/qt.5.7.0.static.x32/qtbase/src/widgets/widgets/qlabel.h"
 #include "LegacyLoggingBridge.h"
+#include <QHash>
+#include <QFileDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QDateTime>
+#include <QMessageBox>
 #include <cmath>
 #include <memory>
 
 namespace
 {
+	QString ToWpfGeometry(const QPainterPath& path)
+	{
+		QString geometry = path.fillRule() == Qt::WindingFill ? "F1 " : "F0 ";
+		for (int i = 0; i < path.elementCount(); ++i)
+		{
+			const QPainterPath::Element element = path.elementAt(i);
+			if (element.isMoveTo() || element.isLineTo())
+				geometry += QString("%1 %2,%3 ").arg(element.isMoveTo() ? "M" : "L")
+					.arg(element.x, 0, 'g', 17).arg(element.y, 0, 'g', 17);
+			else if (element.type == QPainterPath::CurveToElement && i + 2 < path.elementCount())
+			{
+				const QPainterPath::Element control = path.elementAt(++i);
+				const QPainterPath::Element end = path.elementAt(++i);
+				geometry += QString("C %1,%2 %3,%4 %5,%6 ")
+					.arg(element.x, 0, 'g', 17).arg(element.y, 0, 'g', 17)
+					.arg(control.x, 0, 'g', 17).arg(control.y, 0, 'g', 17)
+					.arg(end.x, 0, 'g', 17).arg(end.y, 0, 'g', 17);
+			}
+		}
+		return geometry;
+	}
+
+	void ExportWpfSnapshot(QWidget* parent, const QVector<basketClass*>& baskets)
+	{
+		const QString filename = QFileDialog::getSaveFileName(parent,
+			"Export basket plan for WPF", "basket-plan.json", "Basket plan (*.json)");
+		if (filename.isEmpty()) return;
+		QJsonArray basketData;
+		for (basketClass* basket : baskets)
+		{
+			QJsonArray profiles;
+			for (int layer = 0; layer < basket->getNumberOfLayers(); ++layer)
+				for (layerProfileGroupClass* group : basket->getLayer(layer)->getProfileGroups())
+				{
+					profileProductionClass* profile = group->getProfileProduction();
+					if (!profile || group->getNumberOfProfiles() <= 0) continue;
+					QJsonObject item;
+					item["so"] = profile->getSoNum();
+					item["die"] = profile->getProfileCode();
+					item["layer"] = layer + 1;
+					item["quantity"] = group->getNumberOfProfiles();
+					item["color"] = profile->getColor().name();
+					item["geometry"] = ToWpfGeometry(group->getDrawingPath());
+					profiles.append(item);
+				}
+			QJsonObject item;
+			item["number"] = basket->getDisplayBasketNumber();
+			item["weightKg"] = basket->getTotalWeight();
+			item["profiles"] = profiles;
+			basketData.append(item);
+		}
+		QJsonObject document;
+		document["schemaVersion"] = 1;
+		document["capturedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+		document["baskets"] = basketData;
+		const QByteArray json = QJsonDocument(document).toJson();
+		QSaveFile file(filename);
+		if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
+			QMessageBox::warning(parent, "Export failed", file.errorString());
+	}
+	enum class DetackerDestination { Unknown, HCA, HCB };
+
+	QString GetSoItemKey(const QString& soNum)
+	{
+		const QStringList parts = soNum.split("-");
+		bool soOk = false;
+		bool itemOk = false;
+		const int so = parts.value(0).trimmed().toInt(&soOk);
+		const int item = parts.value(1).trimmed().toInt(&itemOk);
+		if (!soOk || !itemOk || so <= 0 || item <= 0)
+			return QString();
+		return QString("%1-%2").arg(so).arg(item);
+	}
+
+	DetackerDestination GetExpectedDetackerDestination(
+		const QString& soItemKey, QHash<QString, DetackerDestination>& cache)
+	{
+		if (soItemKey.isEmpty())
+			return DetackerDestination::Unknown;
+		if (cache.contains(soItemKey))
+			return cache.value(soItemKey);
+
+		const QStringList parts = soItemKey.split("-");
+		// Forecast the detacker route before NextDeptNum reaches DESTACK.
+		// Do not infer a finish from an arbitrary rack: all populated rack
+		// records for this SO item must agree and have a finish recorded.
+		const QVector<QVariant> data = SqlHelper::ExecQuery(QString(R"(
+			SELECT s.StdPract, s.CustShip,
+			       CASE WHEN COUNT(r.CurrentFinCode) = COUNT(*)
+			                  AND MIN(LTRIM(RTRIM(r.CurrentFinCode))) = MAX(LTRIM(RTRIM(r.CurrentFinCode)))
+			            THEN MIN(LTRIM(RTRIM(r.CurrentFinCode))) END
+			FROM Epics.foy.SOItem s
+			LEFT JOIN Epics.foy.RackDetail r
+			  ON r.SONum = s.SONum AND r.SOItemNum = s.SOItemNum AND r.Pc <> 0
+			WHERE s.SONum = %1 AND s.SOItemNum = %2
+			GROUP BY s.StdPract, s.CustShip
+		)").arg(parts[0]).arg(parts[1]));
+
+		DetackerDestination destination = DetackerDestination::Unknown;
+		if (data.count() == 3 && !data[0].isNull() && !data[1].isNull())
+		{
+			const QString standard = data[0].toString();
+			const QString customer = data[1].toString();
+			const QString finish = data[2].toString().trimmed();
+			// Same routing criteria as apex/Gs.cpp::getHoneyCombDestinationEnumClassG.
+			const QStringList hcbPractices = QStringList()
+				<< "ANODIZING" << "PAINT" << "CUTBACK" << "STOCK" << "DEPOT"
+				<< "O TEMPER @ AGGRESSIVE" << "CRIMP" << "PUNCH" << "AZOBRADE"
+				<< "AZO" << "ANODIZE" << "ANO" << "PRETREAT" << "COMPONENT MILL";
+			bool requiresHcb = customer.contains("STARLINE", Qt::CaseInsensitive)
+				|| customer.contains("STAARC", Qt::CaseInsensitive)
+				|| customer.contains("MILTAC2", Qt::CaseInsensitive);
+			for (const QString& practice : hcbPractices)
+				requiresHcb = requiresHcb || standard.contains(practice, Qt::CaseInsensitive);
+
+			if (requiresHcb || (!finish.isEmpty() && finish != "000"))
+				destination = DetackerDestination::HCB;
+			else if (finish == "000")
+				destination = DetackerDestination::HCA;
+		}
+		cache.insert(soItemKey, destination);
+		if (destination == DetackerDestination::Unknown)
+			LegacyBridge::LogWarning(QString("Unknown detacker destination for SO item %1; keeping other SO items in separate planned baskets.").arg(soItemKey));
+		return destination;
+	}
+
+	bool CanShareBasketDestination(basketClass* basket, profileProductionClass* profile,
+		QHash<QString, DetackerDestination>& cache)
+	{
+		const QString nextKey = GetSoItemKey(profile->getSoNum());
+		const DetackerDestination nextDestination = GetExpectedDetackerDestination(nextKey, cache);
+		for (int layer = 0; layer < basket->getNumberOfLayers(); ++layer)
+		{
+			for (layerProfileGroupClass* group : basket->getLayer(layer)->getProfileGroups())
+			{
+				if (!group || group->getNumberOfProfiles() <= 0 || !group->getProfileProduction())
+					continue;
+				const QString existingKey = GetSoItemKey(group->getProfileProduction()->getSoNum());
+				if (!nextKey.isEmpty() && existingKey == nextKey)
+					continue;
+				const DetackerDestination existingDestination = GetExpectedDetackerDestination(existingKey, cache);
+				if (nextDestination == DetackerDestination::Unknown
+					|| existingDestination == DetackerDestination::Unknown
+					|| nextDestination != existingDestination)
+					return false;
+			}
+		}
+		return true;
+	}
 
 
 	QString GetSoBase(const QString& soNum)
@@ -438,6 +595,9 @@ basketStackingClass::basketStackingClass(QWidget* p)
 	setLayout(topLayout);
 
 	QVBoxLayout* contentLayout = new QVBoxLayout();
+	QPushButton* exportWpf = new QPushButton(tr("Export WPF snapshot"), this);
+	connect(exportWpf, &QPushButton::clicked, this, [this]() { ExportWpfSnapshot(this, basketsVector); });
+	contentLayout->addWidget(exportWpf, 0, Qt::AlignRight);
 
 	alertLabel = new QLabel();
 
@@ -597,6 +757,7 @@ void basketStackingClass::calculateLayout(profileProductionLayoutClass* profileP
 		appendBasket(new basketClass(basketsVector.count(), true, this));
 
 		int addedBaskets = basketsVector.count();
+		QHash<QString, DetackerDestination> destinationCache;
 
 		for (int i = 0; i < ppv.count(); i++)
 		{
@@ -796,6 +957,17 @@ void basketStackingClass::calculateLayout(profileProductionLayoutClass* profileP
 			}
 
 
+
+			// Preserve the recorded live contents above. Apply destination
+			// separation only to profiles that have not yet been stacked.
+			if (futureProfilesRemaining > 0
+				&& !CanShareBasketDestination(basketsVector.last(), ppv[i], destinationCache))
+			{
+				if (!CanCreateAnotherBasket(basketsVector))
+					break;
+				appendBasket(new basketClass(basketsVector.count(), false, this));
+				addedBaskets = basketsVector.count();
+			}
 
 			int futureSafetyCounter = 0;
 

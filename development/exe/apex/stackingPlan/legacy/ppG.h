@@ -25,7 +25,7 @@
 #include "LegacyLoggingBridge.h"
 #include "../../../../libs/#qt/qt.5.7.0.static.x32/qtbase/src/corelib/tools/qstring.h"
 
-#define MAIN_DB_CONNECTION LegacyGlobals::MainDbConnectionName
+#define STACKPLAN_MAIN_DB_CONNECTION LegacyGlobals::MainDbConnectionName
 #define BASKET_CRANE_DB_CONNECTION LegacyGlobals::BasketCraneConnectionName
 #define DXFCOLOR(color) QColor(dxfColors[color][0] * 255., dxfColors[color][1] * 255., dxfColors[color][2] * 255.)
 

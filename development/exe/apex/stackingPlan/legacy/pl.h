@@ -24,6 +24,7 @@ private:
 	int                     noOfProfiles;
 	profileProductionClass* profileProduction;
 	QPainterPath            path;
+	QPainterPath            drawingPath;
 
 public:
 	layerProfileGroupClass();
@@ -34,6 +35,7 @@ public:
 	int getNumberOfProfiles() const;
 	void addProfile(const QPainterPath& path);
 	const QPainterPath& getPath() const;
+	const QPainterPath& getDrawingPath() const;
 	profileProductionClass* getProfileProduction() const;
 };
 

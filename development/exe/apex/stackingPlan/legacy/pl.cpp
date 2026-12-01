@@ -141,6 +141,12 @@ void layerProfileGroupClass::addProfile(const QPainterPath& p)
 {
 	++noOfProfiles;
 	path.addRect(p.boundingRect());
+	drawingPath.addPath(p);
+}
+
+const QPainterPath& layerProfileGroupClass::getDrawingPath() const
+{
+	return drawingPath;
 }
 
 const QPainterPath& layerProfileGroupClass::getPath() const

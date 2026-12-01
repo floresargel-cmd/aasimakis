@@ -79,7 +79,11 @@
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <Link />
+    <Link>
+      <!-- The deployed legacy libraries do not include complete debug symbols.
+           Generate application debugging information in Debug builds only. -->
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+    </Link>
     <ClCompile>
       <PreprocessorDefinitions>TUX_PLC_COMMS;</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -229,4 +233,14 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <!-- Setup projects do not participate in Clean Solution. Clean their
+       generated packages when the application is cleaned instead. -->
+  <Target Name="CleanInstallerPackages" AfterTargets="Clean"
+          Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_InstallerPackage Include="$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.msi;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.cab;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\setup.exe;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\StackingPlanAppInstaller.tmp" />
+    </ItemGroup>
+    <Message Text="Cleaning installer packages ($(Configuration))." Importance="High" />
+    <Delete Files="@(_InstallerPackage)" />
+  </Target>
 </Project>

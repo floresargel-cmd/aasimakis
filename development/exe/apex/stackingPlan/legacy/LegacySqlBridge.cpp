@@ -39,17 +39,17 @@ namespace LegacyBridge
 
 	bool ExecuteNonQuery(const QString& sql)
 	{
-		return ExecuteNonQuery(sql, MAIN_DB_CONNECTION);
+		return ExecuteNonQuery(sql, STACKPLAN_MAIN_DB_CONNECTION);
 	}
 
 	QVariant ExecuteScalar(const QString& sql)
 	{
-		return ExecuteScalar(sql, MAIN_DB_CONNECTION);
+		return ExecuteScalar(sql, STACKPLAN_MAIN_DB_CONNECTION);
 	}
 
 	QVector<QVariant> ExecuteQuery(const QString& sql)
 	{
-		return ExecuteQuery(sql, MAIN_DB_CONNECTION);
+		return ExecuteQuery(sql, STACKPLAN_MAIN_DB_CONNECTION);
 	}
 
 	bool ExecuteNonQuery(const QString& sql, const QString& connectionName)

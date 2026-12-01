@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props"
+          Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <Platform Condition="'$(Platform)' == ''">x86</Platform>
+    <ProjectGuid>{B8922914-BB10-46D7-91E1-77B8E9521501}</ProjectGuid>
+    <ProjectTypeGuids>{60DC8134-EBA5-43B8-BCC9-BB4BC16C2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>ApexStackPlan.Wpf.App</StartupObject>
+    <StartAction>Project</StartAction>
+    <RootNamespace>ApexStackPlan.Wpf</RootNamespace>
+    <AssemblyName>ApexStackPlan.Wpf</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <PlatformTarget>x86</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+    <WarningLevel>4</WarningLevel>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
+    <OutputPath>..\..\..\..\#builds\ApexStackPlan.Wpf\Debug\</OutputPath>
+    <IntermediateOutputPath>obj\Debug\</IntermediateOutputPath>
+    <DebugSymbols>true</DebugSymbols><DebugType>full</DebugType>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
+    <OutputPath>..\..\..\..\#builds\ApexStackPlan.Wpf\Release\</OutputPath>
+    <IntermediateOutputPath>obj\Release\</IntermediateOutputPath>
+    <Optimize>true</Optimize><DebugType>pdbonly</DebugType><DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Xml" /><Reference Include="System.Data" />
+    <Reference Include="System.Runtime.Serialization" /><Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" /><Reference Include="PresentationCore" /><Reference Include="PresentationFramework" />
+    <ApplicationDefinition Include="App.xaml" />
+    <Page Include="MainWindow.xaml" />
+    <Page Include="ProfileEditorWindow.xaml" />
+    <Page Include="LoginWindow.xaml" />
+    <Page Include="ProductionQueueWindow.xaml" />
+    <Page Include="ProductionDetailsPanel.xaml" />
+    <Compile Include="ProductionDetailsPanel.xaml.cs"><DependentUpon>ProductionDetailsPanel.xaml</DependentUpon></Compile>
+    <Compile Include="ProductionDetailsDraft.cs" />
+    <Compile Include="ProductionDetailsChecks.cs" />
+    <Compile Include="ProductionQueueWindow.xaml.cs"><DependentUpon>ProductionQueueWindow.xaml</DependentUpon></Compile>
+    <Compile Include="ProductionQueueStore.cs" />
+    <Compile Include="LoginWindow.xaml.cs"><DependentUpon>LoginWindow.xaml</DependentUpon></Compile>
+    <Compile Include="OperatorSession.cs" />
+    <Compile Include="ProfileEditorWindow.xaml.cs"><DependentUpon>ProfileEditorWindow.xaml</DependentUpon></Compile>
+    <Compile Include="PreviewEdits.cs" />
+    <Compile Include="ProductionEditStore.cs" />
+    <Compile Include="DatabaseSaveChecks.cs" />
+    <Compile Include="QueueAccessChecks.cs" />
+    <Compile Include="PreviewEditingChecks.cs" />
+    <Compile Include="App.xaml.cs"><DependentUpon>App.xaml</DependentUpon></Compile>
+    <Compile Include="MainWindow.xaml.cs"><DependentUpon>MainWindow.xaml</DependentUpon></Compile>
+    <Compile Include="PlanSnapshot.cs" /><Compile Include="BasketDrawing.cs" />
+    <Compile Include="ProductionConnectionSettings.cs" /><Compile Include="LiveProductionRepository.cs" />
+    <Compile Include="DxfProfileStore.cs" />
+    <Compile Include="LegacyLayoutEngine.cs" />
+    <Compile Include="NestedRecordedLayout.cs" />
+    <Compile Include="LayoutChecks.cs" />
+    <Compile Include="FutureBasketScheduler.cs" />
+    <Compile Include="FutureSchedulingChecks.cs" />
+    <Compile Include="LegacySpacerSelection.cs" />
+    <Compile Include="SpacerSelectionChecks.cs" />
+    <Compile Include="BasketHardwareDrawing.cs" />
+    <Compile Include="BasketDisplayLabels.cs" />
+    <Compile Include="LegacyDrawingColors.cs" />
+    <Compile Include="DrawingColorChecks.cs" />
+    <Compile Include="BasketHardwareChecks.cs" />
+    <EmbeddedResource Include="..\resources\dxfs\basketSide.dxf"><LogicalName>ApexStackPlan.Wpf.basketSide.dxf</LogicalName></EmbeddedResource>
+    <Resource Include="..\resources\images\apexlogo.png"><Link>Assets\apexlogo.png</Link></Resource>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
