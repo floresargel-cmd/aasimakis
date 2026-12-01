@@ -59,6 +59,14 @@ namespace ApexStackPlan.Wpf
             ValidationMessage.Text = ""; return true;
         }
         private void ApplyPreview(object sender, RoutedEventArgs e) { if (TryReadSettings()) DialogResult = true; }
+        private void CalculateSpacers(object sender, RoutedEventArgs e)
+        {
+            if (order.LengthMm <= 0) { ValidationMessage.Text = "A positive profile length is required to calculate spacers."; return; }
+            var slots = LegacySpacerSelection.Calculate(order.LengthMm, order.DoubleLength);
+            AutomaticInput.IsChecked = false;
+            for (int i = 0; i < 8; i++) ((CheckBox)SpacerInputs.Children[i]).IsChecked = slots[i];
+            ValidationMessage.Text = "";
+        }
         private void StartNextBasket(object sender, RoutedEventArgs e) { if (!initializing && NextLayerInput != null) NextLayerInput.IsChecked = true; }
     }
 }

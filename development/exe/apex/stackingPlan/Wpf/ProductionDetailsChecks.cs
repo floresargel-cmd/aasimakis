@@ -36,6 +36,14 @@ namespace ApexStackPlan.Wpf
             Check(draft.NextLayer && draft.ReadProfile(out profile, out flags) && profile.Angle == 90 && flags.NextLayer, "Inline next-basket/profile controls were not connected.");
             draft.AutomaticSpacers = false; draft.Spacer1 = draft.Spacer2 = draft.Spacer3 = draft.Spacer4 = draft.Spacer5 = draft.Spacer6 = draft.Spacer7 = draft.Spacer8 = false;
             Check(draft.ReadProfile(out profile, out flags) && !profile.Spacers.Any(value => value), "Manual empty spacer previews were lost.");
+            draft.LengthText = "2999"; draft.DoubleLength = true;
+            Check(draft.CalculateSpacers() && draft.ReadProfile(out profile, out flags) && !profile.AutomaticSpacers
+                && profile.Spacers.SequenceEqual(new[] { false, true, true, false, false, true, true, false }),
+                "Calculate spacers must use the displayed cut length/double mode and leave editable positions.");
+            draft.LengthText = "0";
+            Check(!draft.CalculateSpacers() && draft.Spacer2 && draft.Spacer3 && draft.Spacer6 && draft.Spacer7, "An invalid calculation must preserve the selected slots.");
+            draft.SetPermissions(press, true, true); draft.LengthText = "6000";
+            Check(!draft.CalculateSpacers(), "A user without profile permissions calculated new spacer positions.");
             Check(source.InBaskets == 3 && source.Density == 0.146123, "Typing in details changed captured database values.");
         }
 

@@ -19,6 +19,7 @@
   <CheckBox x:Name="InCombInput" Content="Place profiles on combs" Margin="0,0,0,16"/>
   <TextBlock Text="Spacers" FontWeight="SemiBold" Margin="0,0,0,8"/>
   <CheckBox x:Name="AutomaticInput" Content="Calculate automatically from each order's length" Checked="ChangeSpacerMode" Unchecked="ChangeSpacerMode" Margin="0,0,0,12"/>
+  <Button Content="Calculate spacers" Click="CalculateSpacers" HorizontalAlignment="Left" Margin="0,0,0,12"/>
   <UniformGrid x:Name="SpacerInputs" Columns="8" Margin="0,0,0,10">
    <CheckBox Content="1"/><CheckBox Content="2"/><CheckBox Content="3"/><CheckBox Content="4"/>
    <CheckBox Content="5"/><CheckBox Content="6"/><CheckBox Content="7"/><CheckBox Content="8"/>

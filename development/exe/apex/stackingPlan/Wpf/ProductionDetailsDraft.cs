@@ -110,6 +110,17 @@ namespace ApexStackPlan.Wpf
             try { candidate.Validate(); } catch (InvalidDataException error) { Error = error.Message; return false; }
             profile = candidate; flags = new OrderPreviewSettings { NextBasket = NextBasket, NextLayer = NextLayer }; Error = ""; return true;
         }
+        internal bool CalculateSpacers()
+        {
+            if (!CanEditProfile) { Error = "Your current permissions do not allow spacer changes."; return false; }
+            int length;
+            if (!int.TryParse(LengthText, out length) || length <= 0) { Error = "Enter a positive profile length before calculating spacers."; return false; }
+            var slots = LegacySpacerSelection.Calculate(length, DoubleLength);
+            AutomaticSpacers = false;
+            for (int i = 1; i <= 8; i++) Set(slots[i - 1], false, "Spacer" + i);
+            Error = "";
+            return true;
+        }
         internal bool ReadProduction(out QueueProductionRow desired)
         {
             desired = OriginalProduction.Copy(); int total, across, length; double density;

@@ -26,6 +26,7 @@ namespace ApexStackPlan.Wpf
         }
         private ProductionDetailsDraft Draft { get { return DataContext as ProductionDetailsDraft; } }
         private MainWindow Host { get { return Window.GetWindow(this) as MainWindow; } }
+        private void CalculateSpacers(object sender, RoutedEventArgs e) { Draft?.CalculateSpacers(); }
         private async void ApplyProfile(object sender, RoutedEventArgs e) { if (Draft != null && Host != null) await Host.ApplyDetailsProfileAsync(Draft); }
         private async void SaveProduction(object sender, RoutedEventArgs e) { if (Draft != null && Host != null) await Host.SaveDetailsProductionAsync(Draft); }
         private void Discard(object sender, RoutedEventArgs e) { if (Draft != null && Host != null) Host.DiscardDetailsTyping(Draft); }
