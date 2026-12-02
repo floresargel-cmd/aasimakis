@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="{68B99747-85CD-43B5-B053-9EC7E36609D1}" Name="APEX Production Stacking Plan" Language="1033" Version="6.2.0" Manufacturer="APEX" UpgradeCode="{B734DF12-18F0-46C9-A019-C7E74987516C}">
+    <Package Id="*" InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x86" Description="APEX Production Stacking Plan WPF" />
+    <MajorUpgrade DowngradeErrorMessage="A newer APEX Production Stacking Plan is installed." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="NETFRAMEWORKRELEASE">
+      <RegistrySearch Id="NetFramework48" Root="HKLM" Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" Name="Release" Type="raw" Win64="no" />
+    </Property>
+    <Condition Message="Install Microsoft .NET Framework 4.8 or later before installing APEX Production Stacking Plan."><![CDATA[Installed OR (NETFRAMEWORKRELEASE AND NETFRAMEWORKRELEASE >= "#528040")]]></Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder"><Directory Id="ApexFolder" Name="APEX"><Directory Id="INSTALLFOLDER" Name="Production Stacking Plan">
+        <Component Id="ApplicationExe" Guid="{7508B405-4004-4126-B4D0-289A3B29C596}">
+          <File Id="WpfExe" Source="$(var.BuildDirectory)\ApexStackPlan.Wpf.exe" KeyPath="yes">
+            <Shortcut Id="StartShortcut" Directory="ProgramMenuFolder" Name="APEX Production Stacking Plan" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+            <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="APEX Production Stacking Plan" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+          </File>
+        </Component>
+        <Component Id="ApplicationConfig" Guid="{D88342DE-3770-49B7-B432-F7058DE1512B}"><File Id="WpfConfig" Source="$(var.BuildDirectory)\ApexStackPlan.Wpf.exe.config" KeyPath="yes" /></Component>
+        <Directory Id="DEPLOYMENTFOLDER" Name="Deployment">
+          <Component Id="SettingsExample" Guid="{AC070F1D-317C-4DFD-9CCD-40BD62E3D1BC}"><File Id="ExampleIni" Source="$(var.SourceDirectory)\Wpf\Deployment\app.ini.example" KeyPath="yes" /></Component>
+          <Component Id="DeploymentGuide" Guid="{49D0F73A-53F3-419B-BC8D-34667690B3F7}"><File Id="DeploymentReadme" Source="$(var.SourceDirectory)\Wpf\Deployment\README.md" KeyPath="yes" /></Component>
+          <Component Id="ImportSettings" Guid="{FC8800DF-8534-4AFB-8957-7CB0B5597EBE}"><File Id="ImportScript" Source="$(var.SourceDirectory)\Wpf\Deployment\Import-WpfSettings.ps1" KeyPath="yes" /></Component>
+          <Component Id="VerifyDeployment" Guid="{045345C3-FB69-48ED-8851-069098FAF7D1}"><File Id="VerifyScript" Source="$(var.SourceDirectory)\Wpf\Deployment\Test-WpfDeployment.ps1" KeyPath="yes" /></Component>
+          <Component Id="ReadySchema" Guid="{A0B4E1B5-8F2C-4BCB-A7A4-C68190B96735}"><File Id="ReceiptSql" Source="$(var.SourceDirectory)\Wpf\Database\001_BasketReadyReceipts.sql" KeyPath="yes" /></Component>
+          <Component Id="PlcExample" Guid="{E64588E2-99C7-46C6-A3E9-B78DE73FE420}"><File Id="PlcIni" Source="$(var.SourceDirectory)\Wpf\Database\Wpf.Plc.example.ini" KeyPath="yes" /></Component>
+        </Directory>
+      </Directory></Directory></Directory>
+      <Directory Id="ProgramMenuFolder" /><Directory Id="DesktopFolder" />
+    </Directory>
+    <Feature Id="Complete" Title="APEX Production Stacking Plan" Level="1">
+      <ComponentRef Id="ApplicationExe" /><ComponentRef Id="ApplicationConfig" /><ComponentRef Id="SettingsExample" /><ComponentRef Id="DeploymentGuide" />
+      <ComponentRef Id="ImportSettings" /><ComponentRef Id="VerifyDeployment" /><ComponentRef Id="ReadySchema" /><ComponentRef Id="PlcExample" />
+    </Feature>
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.SourceDirectory)\Installer\Wpf\DeploymentNotice.rtf" />
+  </Product>
+</Wix>

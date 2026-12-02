@@ -17,6 +17,7 @@
     <LangVersion>7.3</LangVersion>
     <WarningLevel>4</WarningLevel>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <BuildWpfInstaller Condition="'$(BuildWpfInstaller)' == '' And '$(Configuration)' == 'Release'">true</BuildWpfInstaller>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
     <OutputPath>..\..\..\..\#builds\ApexStackPlan.Wpf\Debug\</OutputPath>
@@ -30,47 +31,139 @@
     <Optimize>true</Optimize><DebugType>pdbonly</DebugType><DefineConstants>TRACE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="App.config" />
+    <None Include="Tests\Test-Architecture.ps1" />
+    <Compile Include="Infrastructure\Data\SqlUnitOfWork.cs" />
+    <Compile Include="Domain\ProductionEditValidator.cs" />
+    <Compile Include="Application\ProductionController.cs" />
+    <Compile Include="Application\ApplicationServices.cs" />
+    <Compile Include="Presentation\ViewModels\ObservableObject.cs" />
+    <Compile Include="Presentation\ViewModels\DashboardViewModel.cs" />
+    <Compile Include="Tests\TransactionResilienceChecks.cs" />
+    <Compile Include="Tests\ArchitectureChecks.cs" />
+    <Compile Include="Application\Contracts\IOperatorDatabaseAlerts.cs" />
+    <Compile Include="Application\Notifications\LiveOperatorAlerts.cs" />
+    <Compile Include="Application\Notifications\OperatorAlertService.cs" />
+    <Compile Include="Application\Planning\OvenPlanningRepository.cs" />
+    <Compile Include="Application\Production\BackgroundProductionWorker.cs" />
+    <Compile Include="Domain\Notifications\OperatorAlert.cs" />
+    <Compile Include="Domain\Ovens\OvenModels.cs" />
+    <Compile Include="Domain\Ovens\OvenPlanningEngine.cs" />
+    <Compile Include="Domain\Planning\PlanningSettingsModels.cs" />
+    <Compile Include="Domain\Production\BackgroundProductionResult.cs" />
+    <Compile Include="Domain\Production\DatabaseEditBatch.cs" />
+    <Compile Include="Domain\Production\EditConflictException.cs" />
+    <Compile Include="Domain\Production\QueueProductionRow.cs" />
+    <Compile Include="Infrastructure\Data\LegacyProductionSynchronizer.cs" />
+    <Compile Include="Infrastructure\Data\OvenInventoryRepository.cs" />
+    <Compile Include="Infrastructure\Notifications\AlertEmailSettings.cs" />
+    <Compile Include="Infrastructure\Notifications\SmtpAlertTransport.cs" />
+    <Compile Include="Presentation\Services\ApplicationScreenshotCapture.cs" />
+    <Compile Include="Presentation\Services\OperatorDialogs.cs" />
+    <Compile Include="Presentation\Views\OperatorAlertsWindow.cs" />
+    <Compile Include="Domain\Planning\PlanningSettingNumbers.cs" />
+    <Compile Include="Infrastructure\Data\EquipmentAuthorizationService.cs" />
+    <Compile Include="Infrastructure\Data\LegacyProductionProjection.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Tests\DeploymentChecks.cs" />
     <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Xml" /><Reference Include="System.Data" />
+    <Reference Include="System.Transactions" />
     <Reference Include="System.Runtime.Serialization" /><Reference Include="System.Xaml" />
     <Reference Include="WindowsBase" /><Reference Include="PresentationCore" /><Reference Include="PresentationFramework" />
     <ApplicationDefinition Include="App.xaml" />
-    <Page Include="MainWindow.xaml" />
-    <Page Include="ProfileEditorWindow.xaml" />
-    <Page Include="LoginWindow.xaml" />
-    <Page Include="ProductionQueueWindow.xaml" />
-    <Page Include="ProductionDetailsPanel.xaml" />
-    <Compile Include="ProductionDetailsPanel.xaml.cs"><DependentUpon>ProductionDetailsPanel.xaml</DependentUpon></Compile>
-    <Compile Include="ProductionDetailsDraft.cs" />
-    <Compile Include="ProductionDetailsChecks.cs" />
-    <Compile Include="ProductionQueueWindow.xaml.cs"><DependentUpon>ProductionQueueWindow.xaml</DependentUpon></Compile>
-    <Compile Include="ProductionQueueStore.cs" />
-    <Compile Include="LoginWindow.xaml.cs"><DependentUpon>LoginWindow.xaml</DependentUpon></Compile>
-    <Compile Include="OperatorSession.cs" />
-    <Compile Include="ProfileEditorWindow.xaml.cs"><DependentUpon>ProfileEditorWindow.xaml</DependentUpon></Compile>
-    <Compile Include="PreviewEdits.cs" />
-    <Compile Include="ProductionEditStore.cs" />
-    <Compile Include="DatabaseSaveChecks.cs" />
-    <Compile Include="QueueAccessChecks.cs" />
-    <Compile Include="PreviewEditingChecks.cs" />
+    <Page Include="Presentation\Themes\HmiTheme.xaml" />
+    <Page Include="Presentation\Views\MainWindow.xaml" />
+    <Page Include="Presentation\Views\ProfileEditorWindow.xaml" />
+    <Page Include="Presentation\Views\LoginWindow.xaml" />
+    <Page Include="Presentation\Views\ProductionQueueWindow.xaml" />
+    <Page Include="Presentation\Views\ProductionDetailsPanel.xaml" />
+    <Page Include="Presentation\Views\BasketOperationsWindow.xaml" />
+    <Page Include="Presentation\Views\StackerEquipmentWindow.xaml" />
+    <Compile Include="Presentation\Views\StackerEquipmentWindow.xaml.cs"><DependentUpon>StackerEquipmentWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Infrastructure\Equipment\StackerPlc.cs" />
+    <Compile Include="Infrastructure\Equipment\AutomaticPlanPublisher.cs" />
+    <Compile Include="Infrastructure\Data\BackgroundProductionProcessor.cs" />
+    <Compile Include="Tests\BackgroundProductionChecks.cs" />
+
+    <Compile Include="Presentation\Controls\OvenDrawing.cs" />
+    <Compile Include="Tests\OvenPlanningChecks.cs" />
+    <Compile Include="Infrastructure\Data\PlanningSettingsStore.cs" />
+    <Compile Include="Tests\PlanningSettingsChecks.cs" />
+    <Compile Include="Presentation\Services\OperatorShortcuts.cs" />
+    <Compile Include="Application\Production\ProductionDeletion.cs" />
+    <Compile Include="Tests\OperatorActionChecks.cs" />
+    <Page Include="Presentation\Views\OperatorHelpWindow.xaml" />
+    <Compile Include="Presentation\Views\OperatorHelpWindow.xaml.cs"><DependentUpon>OperatorHelpWindow.xaml</DependentUpon></Compile>
+    <Page Include="Presentation\Views\VirtualProductionWindow.xaml" />
+    <Compile Include="Presentation\Views\VirtualProductionWindow.xaml.cs"><DependentUpon>VirtualProductionWindow.xaml</DependentUpon></Compile>
+    <Page Include="Presentation\Views\PlanningSettingsWindow.xaml" />
+    <Compile Include="Presentation\Views\PlanningSettingsWindow.xaml.cs"><DependentUpon>PlanningSettingsWindow.xaml</DependentUpon></Compile>
+    <Page Include="Presentation\Views\OvenPlanningWindow.xaml" />
+    <Compile Include="Presentation\Views\OvenPlanningWindow.xaml.cs"><DependentUpon>OvenPlanningWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Infrastructure\Equipment\EquipmentCommandLease.cs" />
+    <Compile Include="Tests\StackerPlcChecks.cs" />
+    <Compile Include="Presentation\Views\BasketOperationsWindow.xaml.cs"><DependentUpon>BasketOperationsWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Presentation\Views\ProductionDetailsPanel.xaml.cs"><DependentUpon>ProductionDetailsPanel.xaml</DependentUpon></Compile>
+    <Compile Include="Presentation\ViewModels\ProductionDetailsDraft.cs" />
+    <Compile Include="Domain\Baskets\BasketOperationsModels.cs" />
+    <Compile Include="Infrastructure\Data\BasketOperationsStore.cs" />
+    <Compile Include="Tests\BasketOperationsChecks.cs" />
+    <Content Include="Database\001_BasketReadyReceipts.sql"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Database\Wpf.Plc.example.ini"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Compile Include="Tests\ProductionDetailsChecks.cs" />
+    <Compile Include="Tests\ProductionDetailsSaveChecks.cs" />
+    <Compile Include="Presentation\Views\ProductionQueueWindow.xaml.cs"><DependentUpon>ProductionQueueWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Infrastructure\Data\ProductionQueueStore.cs" />
+    <Compile Include="Presentation\Views\LoginWindow.xaml.cs"><DependentUpon>LoginWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Infrastructure\Security\OperatorSession.cs" />
+    <Compile Include="Tests\AutomaticLoginChecks.cs" />
+    <Compile Include="Presentation\Views\ProfileEditorWindow.xaml.cs"><DependentUpon>ProfileEditorWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Domain\Planning\PreviewEdits.cs" />
+    <Compile Include="Infrastructure\Data\ProductionEditStore.cs" />
+    <Compile Include="Tests\DatabaseSaveChecks.cs" />
+    <Compile Include="Tests\QueueAccessChecks.cs" />
+    <Compile Include="Tests\PreviewEditingChecks.cs" />
     <Compile Include="App.xaml.cs"><DependentUpon>App.xaml</DependentUpon></Compile>
-    <Compile Include="MainWindow.xaml.cs"><DependentUpon>MainWindow.xaml</DependentUpon></Compile>
-    <Compile Include="PlanSnapshot.cs" /><Compile Include="BasketDrawing.cs" />
-    <Compile Include="ProductionConnectionSettings.cs" /><Compile Include="LiveProductionRepository.cs" />
-    <Compile Include="DxfProfileStore.cs" />
-    <Compile Include="LegacyLayoutEngine.cs" />
-    <Compile Include="NestedRecordedLayout.cs" />
-    <Compile Include="LayoutChecks.cs" />
-    <Compile Include="FutureBasketScheduler.cs" />
-    <Compile Include="FutureSchedulingChecks.cs" />
-    <Compile Include="LegacySpacerSelection.cs" />
-    <Compile Include="SpacerSelectionChecks.cs" />
-    <Compile Include="BasketHardwareDrawing.cs" />
-    <Compile Include="BasketDisplayLabels.cs" />
-    <Compile Include="LegacyDrawingColors.cs" />
-    <Compile Include="DrawingColorChecks.cs" />
-    <Compile Include="BasketHardwareChecks.cs" />
+    <Compile Include="Presentation\Views\MainWindow.xaml.cs"><DependentUpon>MainWindow.xaml</DependentUpon></Compile>
+    <Compile Include="Domain\Planning\PlanSnapshot.cs" /><Compile Include="Presentation\Controls\BasketDrawing.cs" />
+    <Compile Include="Infrastructure\Data\ProductionConnectionSettings.cs" /><Compile Include="Infrastructure\Data\LiveProductionRepository.cs" />
+    <Compile Include="Infrastructure\Drawings\DxfProfileStore.cs" />
+    <Compile Include="Domain\Planning\LegacyLayoutEngine.cs" />
+    <Compile Include="Domain\Planning\NestedRecordedLayout.cs" />
+    <Compile Include="Tests\LayoutChecks.cs" />
+    <Compile Include="Domain\Planning\FutureBasketScheduler.cs" />
+    <Compile Include="Tests\FutureSchedulingChecks.cs" />
+    <Compile Include="Domain\Planning\LegacySpacerSelection.cs" />
+    <Compile Include="Tests\SpacerSelectionChecks.cs" />
+    <Compile Include="Presentation\Controls\BasketHardwareDrawing.cs" />
+    <Compile Include="Presentation\Services\BasketDisplayLabels.cs" />
+    <Compile Include="Presentation\Services\LegacyDrawingColors.cs" />
+    <Compile Include="Tests\DrawingColorChecks.cs" />
+    <Compile Include="Tests\BasketHardwareChecks.cs" />
+    <Compile Include="Tests\BasketViewportChecks.cs" />
+    <Compile Include="Infrastructure\Data\TemperCatalog.cs" />
+    <Compile Include="Domain\Planning\LegacyProductionRules.cs" />
+    <Compile Include="Tests\LegacyProductionParityChecks.cs" />
+    <Compile Include="Presentation\Services\LiveRefreshSchedule.cs" />
+    <Compile Include="Tests\LiveRefreshScheduleChecks.cs" />
+
+    <Compile Include="Tests\OperatorAlertChecks.cs" />
+    <Compile Include="Presentation\Controls\BasketWeightWarning.cs" />
+    <Compile Include="Tests\BasketWeightWarningChecks.cs" />
     <EmbeddedResource Include="..\resources\dxfs\basketSide.dxf"><LogicalName>ApexStackPlan.Wpf.basketSide.dxf</LogicalName></EmbeddedResource>
     <Resource Include="..\resources\images\apexlogo.png"><Link>Assets\apexlogo.png</Link></Resource>
   </ItemGroup>
+  <Target Name="ValidateApplicationArchitecture" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tests\Test-Architecture.ps1&quot; -ProjectDirectory &quot;$(MSBuildProjectDirectory)&quot;" />
+  </Target>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="PackageWpfRelease" AfterTargets="Build" Condition="'$(BuildWpfInstaller)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -File &quot;$(MSBuildProjectDirectory)\Deployment\Build-WpfInstaller.ps1&quot; -Configuration &quot;$(Configuration)&quot; -SkipAppBuild" />
+  </Target>
+  <!-- Setup projects do not implement Clean. WPF-only solution clean removes packages too. -->
+  <Target Name="CleanWpfInstallerPackages" AfterTargets="Clean" Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
+    <ItemGroup><_WpfInstallerPackage Include="$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.msi;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.cab;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.wixobj;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\*.wixpdb;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\SHA256SUMS.txt;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\setup.exe;$(MSBuildProjectDirectory)\..\Installer\StackingPlanAppInstaller\$(Configuration)\StackingPlanAppInstaller.tmp" /></ItemGroup>
+    <Message Text="Cleaning WPF installer packages ($(Configuration))." Importance="High" />
+    <Delete Files="@(_WpfInstallerPackage)" />
+  </Target>
 </Project>

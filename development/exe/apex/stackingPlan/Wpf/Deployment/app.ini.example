@@ -1,0 +1,45 @@
+; Configure a copy at %ProgramData%\APEX\StackingPlan\app.ini.
+; This template contains no site addresses, passwords or enabled equipment commands.
+
+; Existing legacy email settings may be copied here, before any section.
+; Enable only after configuring the site's mail relay and recipients.
+EnableErrorEmailNotification=false
+ErrorEmailIntervalMinutes=60
+SmtpHost=
+SmtpPort=25
+SmtpEnableSsl=false
+SmtpFrom=
+SmtpTo=
+SmtpSubjectPrefix=[StackPlan Error]
+
+[Environment]
+UseLocalDb=false
+[Database.Main.Remote]
+Server=
+Database=StackPlan
+IntegratedSecurity=true
+Encrypt=true
+TrustServerCertificate=false
+[Database.BasketCrane.Remote]
+Server=
+Database=basketCraneData
+IntegratedSecurity=true
+Encrypt=true
+TrustServerCertificate=false
+[Runtime]
+AutoLogin=true
+LoginName=admin
+GlobalPressNumber=1
+MaxNoOfProfilesToLoad=0
+[Drawings]
+; Prefer an operator-accessible UNC share over a session-specific mapped drive.
+RootDirectory=
+[StackPlan]
+MainTimerSeconds=5
+DbCheckSeconds=1
+[Wpf.Plc]
+Enabled=false
+Host=
+Port=44818
+Press=1
+Route=

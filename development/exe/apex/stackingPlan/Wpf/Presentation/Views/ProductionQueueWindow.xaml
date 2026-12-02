@@ -1,0 +1,27 @@
+<Window x:Class="ApexStackPlan.Wpf.ProductionQueueWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Manage production queue" Width="1120" Height="820" MinWidth="950" MinHeight="700" WindowStartupLocation="CenterOwner" Background="#E9EDF1" Foreground="#1D2B38" FontFamily="Segoe UI">
+ <Window.Resources><Style TargetType="Button" BasedOn="{StaticResource HmiButton}"><Setter Property="Padding" Value="12,8"/><Setter Property="Margin" Value="0,0,8,8"/></Style><Style TargetType="TextBox" BasedOn="{StaticResource HmiTextBox}"><Setter Property="Padding" Value="7,5"/><Setter Property="Margin" Value="0,5,15,10"/></Style></Window.Resources>
+ <Grid Margin="22" Background="#E9EDF1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel><TextBlock x:Name="QueueTitle" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Changes here are saved to the connected production database when you click an action." Margin="0,6,0,12"/>
+   <WrapPanel><ComboBox x:Name="StatusFilter" Width="150" SelectedIndex="0" SelectionChanged="FilterChanged" Margin="0,0,12,8"><ComboBoxItem Content="Scheduled" Tag="0"/><ComboBoxItem Content="On press" Tag="1"/><ComboBoxItem Content="Finished" Tag="2"/><ComboBoxItem Content="Initial" Tag="-1"/><ComboBoxItem Content="All statuses" Tag="-99"/></ComboBox><Button Content="Refresh" Click="Reload"/><Button x:Name="UpButton" Content="Move up" Click="MoveUp"/><Button x:Name="DownButton" Content="Move down" Click="MoveDown"/><Button x:Name="NextButton" Content="Mark as next" Click="MarkNext"/><Button x:Name="DeleteButton" Content="Delete selected order…" Foreground="#A52A20" Background="#FFF4F2" BorderBrush="#E7B5AD" Click="DeleteSelected" IsEnabled="False"/><Button Content="Help · F1" Click="ShowHelp"/></WrapPanel>
+  </StackPanel>
+  <DataGrid x:Name="QueueRows" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionChanged="SelectOrder" CanUserAddRows="False" Background="White" BorderBrush="#DFE6EF" Margin="0,0,0,15">
+   <DataGrid.Columns><DataGridTextColumn Header="Order" Binding="{Binding Sequence}" Width="65"/><DataGridTextColumn Header="SO" Binding="{Binding So}" Width="*"/><DataGridTextColumn Header="Die" Binding="{Binding Die}" Width="80"/><DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="100"/><DataGridTextColumn Header="Total" Binding="{Binding Total}" Width="75"/><DataGridTextColumn Header="In baskets" Binding="{Binding InBaskets}" Width="85"/><DataGridTextColumn Header="Temper" Binding="{Binding Temper}" Width="75"/><DataGridTextColumn Header="Length" Binding="{Binding Length}" Width="90"/><DataGridCheckBoxColumn ElementStyle="{StaticResource HmiGridCheckBox}" EditingElementStyle="{StaticResource HmiGridCheckBoxEditor}" Header="Virtual" Binding="{Binding IsVirtual}" Width="65"/></DataGrid.Columns>
+  </DataGrid>
+  <Border Grid.Row="2" Background="White" BorderBrush="#DFE6EF" BorderThickness="1" CornerRadius="10" Padding="16"><StackPanel>
+   <TextBlock x:Name="SelectedTitle" Text="Select a production row" FontWeight="SemiBold" Margin="0,0,0,12"/>
+   <UniformGrid Columns="4">
+    <StackPanel><TextBlock Text="Status"/><ComboBox x:Name="StatusInput" Margin="0,5,15,10"><ComboBoxItem Content="Scheduled" Tag="0"/><ComboBoxItem Content="On press" Tag="1"/><ComboBoxItem Content="Finished" Tag="2"/><ComboBoxItem Content="Initial" Tag="-1"/></ComboBox></StackPanel>
+    <StackPanel><TextBlock Text="Total quantity"/><TextBox x:Name="TotalInput"/></StackPanel>
+    <StackPanel><TextBlock Text="Quantity in baskets"/><TextBox x:Name="BasketInput"/></StackPanel>
+    <StackPanel><TextBlock Text="Temper"/><ComboBox x:Name="TemperInput" IsEditable="False"/></StackPanel>
+    <StackPanel><TextBlock Text="Length (mm)"/><TextBox x:Name="LengthInput" LostFocus="LengthChanged"/></StackPanel>
+    <StackPanel><TextBlock Text="Density (kg/m)"/><TextBox x:Name="DensityInput"/></StackPanel>
+    <CheckBox x:Name="DoubleInput" Content="Double length" VerticalAlignment="Center"/>
+    <Button x:Name="SaveOrderButton" Content="Save order changes" Click="SaveOrder" VerticalAlignment="Center" Background="#007FA8" Foreground="White"/>
+   </UniformGrid>
+   <TextBlock Text="Imported temper, length and density are read-only. Total quantity requires Office + Stacker; basket quantity requires Stacker. Imported totals may be refreshed from the production source." FontSize="11" Foreground="#617693" TextWrapping="Wrap"/>
+  </StackPanel></Border>
+  <StackPanel Grid.Row="3" Margin="0,15,0,0"><WrapPanel><TextBlock Text="New virtual production · Die" VerticalAlignment="Center" Margin="0,0,10,8"/><TextBox x:Name="NewDieInput" Width="100" Text="1001" Margin="0,0,10,8"/><Button Content="Create virtual job" Click="CreateVirtual"/></WrapPanel><TextBlock x:Name="QueueStatus" TextWrapping="Wrap" Foreground="#617693"/></StackPanel>
+ </Grid>
+</Window>

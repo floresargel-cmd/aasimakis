@@ -1,0 +1,7 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup><BootstrapperFile Include=".NETFramework,Version=v4.8"><ProductName>Microsoft .NET Framework 4.8</ProductName><Install>true</Install></BootstrapperFile></ItemGroup>
+  <Target Name="Build">
+    <GenerateBootstrapper ApplicationFile="ApexStackPlan.Wpf.msi" ApplicationName="APEX Production Stacking Plan" BootstrapperItems="@(BootstrapperFile)"
+      ComponentsLocation="HomeSite" Culture="en" FallbackCulture="en" OutputPath="$(PackageDirectory)" Path="$(BootstrapperDirectory)" Validate="true" />
+  </Target>
+</Project>

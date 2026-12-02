@@ -1,13 +1,20 @@
-﻿
-Microsoft Visual Studio Solution File, Format Version 12.00
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.4.11626.88
 MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ApexStackPlan.Wpf", "..\Wpf\ApexStackPlan.Wpf.csproj", "{B8922914-BB10-46D7-91E1-77B8E9521501}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "apexStackingPlan.5.7.0", "apexStackingPlan.5.7.0.vcxproj", "{5454B57E-5D26-4911-8CED-F4B81F0F7E01}"
 EndProject
-Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "StackingPlanAppInstaller", "..\Installer\StackingPlanAppInstaller\StackingPlanAppInstaller.vdproj", "{3B6298DB-481F-ED93-918A-91F12730E0FD}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ApexStackPlan.Wpf", "..\Wpf\ApexStackPlan.Wpf.csproj", "{B8922914-BB10-46D7-91E1-77B8E9521501}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Installer and deployment", "Installer and deployment", "{2C5F2DF4-52D6-42A1-A25D-F74E39DC74CB}"
+	ProjectSection(SolutionItems) = preProject
+		..\Installer\Wpf\Package.wxs = ..\Installer\Wpf\Package.wxs
+		..\Wpf\Deployment\Build-WpfInstaller.ps1 = ..\Wpf\Deployment\Build-WpfInstaller.ps1
+		..\Wpf\Deployment\Test-WpfInstaller.ps1 = ..\Wpf\Deployment\Test-WpfInstaller.ps1
+		..\Wpf\Deployment\Import-WpfSettings.ps1 = ..\Wpf\Deployment\Import-WpfSettings.ps1
+		..\Wpf\Deployment\Test-WpfDeployment.ps1 = ..\Wpf\Deployment\Test-WpfDeployment.ps1
+		..\Wpf\Deployment\README.md = ..\Wpf\Deployment\README.md
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -33,14 +40,6 @@ Global
 		{5454B57E-5D26-4911-8CED-F4B81F0F7E01}.Release|Win32.Build.0 = Release|Win32
 		{5454B57E-5D26-4911-8CED-F4B81F0F7E01}.Release|x64.ActiveCfg = Release|Win32
 		{5454B57E-5D26-4911-8CED-F4B81F0F7E01}.Release|x64.Build.0 = Release|Win32
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Debug|Win32.ActiveCfg = Debug
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Debug|Win32.Build.0 = Debug
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Debug|x64.ActiveCfg = Debug
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Debug|x64.Build.0 = Debug
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Release|Win32.ActiveCfg = Release
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Release|Win32.Build.0 = Release
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Release|x64.ActiveCfg = Release
-		{3B6298DB-481F-ED93-918A-91F12730E0FD}.Release|x64.Build.0 = Release
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

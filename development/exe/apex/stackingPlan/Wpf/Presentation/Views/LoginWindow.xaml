@@ -1,0 +1,8 @@
+<Window x:Class="ApexStackPlan.Wpf.LoginWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Sign in to production" Width="420" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" Background="#E9EDF1" Foreground="#1D2B38" FontFamily="Segoe UI">
+ <Border Padding="24" Background="#E9EDF1"><StackPanel><TextBlock Text="Sign in to production" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Use your existing stacking plan application account." TextWrapping="Wrap" Margin="0,8,0,20"/>
+ <TextBlock Text="User name"/><TextBox x:Name="UserInput" Padding="9" Margin="0,5,0,14"/>
+ <TextBlock Text="Password"/><PasswordBox x:Name="PasswordInput" Padding="9" Margin="0,5,0,14"/>
+ <TextBlock x:Name="LoginError" Foreground="#B42318" TextWrapping="Wrap" Margin="0,0,0,12"/>
+ <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancel" IsCancel="True" Padding="18,9" Margin="0,0,8,0"/><Button x:Name="SignInButton" Content="Sign in" IsDefault="True" Click="SignIn" Padding="18,9" Background="#007FA8" Foreground="White"/></StackPanel></StackPanel></Border>
+</Window>

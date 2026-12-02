@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Data.SqlClient;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ApexStackPlan.Wpf
+{
+    internal static class LegacyProductionParityChecks
+    {
+        private static void Check(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new InvalidDataException(message);
+            }
+        }
+        private static async Task Execute(string source, string sql)
+        {
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(sql, connection))
+                {
+                    await command.ExecuteNonQueryAsync();
+                }
+            }
+        }
+        private static async Task<int> Scalar(string source, string sql)
+        {
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(sql, connection))
+                {
+                    return Convert.ToInt32(await command.ExecuteScalarAsync());
+                }
+            }
+        }
+        internal static void Verify()
+        {
+            Check(LegacyProductionRules.IsDouble(0) && LegacyProductionRules.IsDouble(2) && !LegacyProductionRules.IsDouble(1), "Legacy unset Double mapping");
+            Check(LegacyProductionRules.BilletQuantity(10, 6000, 1000, 1000, 1000, 12000, 2, 3000, 0.5) == 2172, "Legacy billet quantity requires two truncations.");
+            Check(LegacyProductionRules.BilletQuantity(0, 6000, 0, 0, 0, 12000, 2, 3000, 0.5) == null
+                && LegacyProductionRules.BilletQuantity(10, 6000, 0, 0, 0, 0, 2, 3000, 0.5) == 0, "Missing billet inputs and zero run-out fallback");
+            new ProfilePreviewSettings { Multiplicity = 1001 }.Validate();
+            new ProfilePreviewSettings { Multiplicity = int.MaxValue }.Validate();
+            bool overflow = false;
+            try
+            {
+                LegacyProductionRules.Multiplier(int.MaxValue, true);
+            }
+            catch (InvalidDataException) { overflow = true; }
+            Check(overflow, "Large multiplicities must report overflow instead of corrupting quantities.");
+            var order = new ProductionOrder { Id = 1, Die = 1, So = "100-1-1", Press = 1, LengthMm = 6000, QueueSource = new QueueProductionRow { Id = 1, Die = 1, So = "100-1-1", Press = 1, Length = 6000, DoubleLengthCode = 0 } };
+            var profile = new ProfilePreviewSettings { Spacing = 7, InComb = true, AutomaticSpacers = true };
+            var draft = new ProductionDetailsDraft(order, profile);
+            QueueProductionRow desired;
+            Check(draft.DoubleLength && draft.ReadProduction(out desired) && desired.DoubleLengthCode == 0, "Opening an unset Double row must show the legacy state without silently rewriting it.");
+            var context = new ProductionPreviewContext { Orders = new List<ProductionOrder> { order }, Metadata = new Dictionary<int, ProfilePreviewSettings> { { 1, profile } }, MissingProfileDies = new HashSet<int> { 1 } };
+            var edit = new PreviewEdits().With(order, profile, new OrderPreviewSettings(), context);
+            Check(edit.OriginalProfiles[1] == null && DatabaseEditBatch.Create(edit, 1).Profiles[0].Desired["interProfileSpace"].Equals(7), "Imported defaults for an absent die must retain a missing-row concurrency baseline.");
+            draft.SelectedTemper = null;
+            Check(!draft.IsDirty, "An unselected temper lookup must not silently clear the stored temper.");
+            draft.AngleText = "12.126";
+            ProfilePreviewSettings roundedProfile;
+            OrderPreviewSettings flags;
+            Check(draft.ReadProfile(out roundedProfile, out flags) && roundedProfile.Angle == 12.13, "Edited angle must use the legacy two-decimal control precision.");
+            var untouched = new ProductionDetailsDraft(order, new ProfilePreviewSettings { Angle = 12.126 });
+            untouched.SpacingText = "8";
+            Check(untouched.ReadProfile(out roundedProfile, out flags) && roundedProfile.Angle == 12.126, "An unrelated edit must not round and rewrite an untouched stored angle.");
+        }
+        internal static async Task VerifyDatabaseAsync(string source, OperatorSession user)
+        {
+            var builder = new SqlConnectionStringBuilder(source);
+            if (builder.DataSource != @"(localdb)\MSSQLLocalDB" || !builder.InitialCatalog.StartsWith("ApexStackPlanSaveChecks_", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Parity checks require isolated LocalDB.");
+            }
+
+            await Execute(source, @"CREATE TABLE dbo.ParityErpQuantities(SONum int,SOItemNum int,deptNum varchar(10),RunPc int);
+INSERT dbo.ParityErpQuantities VALUES(700,1,'ORDER',150),(700,2,'ORDER',900),(800,1,'ORDER',700);
+DELETE dbo.epicsProduction2; DELETE dbo.LayerSummary; DELETE dbo.profileCode;
+INSERT dbo.epicsProduction2(soNum,die,pressNum,productionOrder,status,totalQuantity,quantityInBaskets,length,linearDencity,doubleLength,profileSpacing,inComb)
+VALUES('700-1-1',7001,1,1,0,1,0,6502,0.2594,0,7,1),('700-2-1',7002,1,2,0,1,0,3000,0.5,1,3,0),
+('800-1-1',8001,2,1,0,1,17,6000,0.5,1,0,0),('virtual',7003,1,3,0,42,8,6000,0.5,1,4,0),('finished',7004,1,4,2,43,9,6000,0.5,1,0,0);
+UPDATE dbo.epicsProduction2 SET billetsNo=10,billetLength=6000,billetButtLength=1000,scrapFrontLength=1000,scrapRearLength=1000,runOutLength=12000,dieMultiplicity=2 WHERE die=7002;
+INSERT dbo.LayerSummary(pressnum,basket_id,Ln_basket,layer,sonum,dienumber,total_pcs) VALUES(1,115,0,1,'700-1-1',7001,25),(1,116,0,1,'700-1-1',7001,7);
+UPDATE dbo.users SET needsUpdate=0;");
+            var processor = new BackgroundProductionProcessor(source, user, true, "dbo.ParityErpQuantities");
+            var result = await processor.ProcessAsync(1, CancellationToken.None);
+            Check(result.Synchronized > 0 && result.RefreshRequired, "Synchronized counters must trigger refresh notifications.");
+            Check(await Scalar(source, "SELECT COUNT(*) FROM dbo.epicsProduction2 WHERE die=7001 AND totalQuantity=150 AND quantityInBaskets=32") == 1, "ERP/recorded counter synchronization");
+            Check(await Scalar(source, "SELECT totalQuantity FROM dbo.epicsProduction2 WHERE die=7002") == 2172, "Billet quantity must override ERP quantity exactly like pp.cpp.");
+            Check(await Scalar(source, "SELECT totalQuantity FROM dbo.epicsProduction2 WHERE die=8001") == 1
+                && await Scalar(source, "SELECT quantityInBaskets FROM dbo.epicsProduction2 WHERE die=8001") == 17
+                && await Scalar(source, "SELECT totalQuantity FROM dbo.epicsProduction2 WHERE die=7004") == 43, "Synchronization must not write another press or finished orders.");
+            Check(await Scalar(source, "SELECT totalQuantity FROM dbo.epicsProduction2 WHERE die=7003") == 42, "Missing ERP rows must not null out virtual totals.");
+            Check(await Scalar(source, "SELECT COUNT(*) FROM dbo.profileCode WHERE die=7001 AND interProfileSpace=7 AND inComb=1 AND multiplicity=1") == 1, "New die imported defaults were lost.");
+            await Execute(source, "UPDATE dbo.profileCode SET interProfileSpace=9,inComb=0 WHERE die=7001");
+            result = await processor.ProcessAsync(1, CancellationToken.None);
+            Check(result.Synchronized == 0 && await Scalar(source, "SELECT interProfileSpace FROM dbo.profileCode WHERE die=7001") == 9, "Repeated sync must preserve operator defaults and avoid empty changes.");
+            int projected = await Scalar(source, "SELECT " + LegacyProductionProjection.QuantitySql + " FROM dbo.epicsProduction2 ep OUTER APPLY(SELECT TOP(1) RunPc FROM dbo.ParityErpQuantities WHERE SONum=700 AND SOItemNum=2) src WHERE die=7002");
+            Check(projected == 2172, "Read-only projection and persisted billet calculation differ.");
+            // SQL REAL inputs must be promoted to double before arithmetic, as in
+            // pp.cpp; truncating intermediate run counts is intentional.
+            await Execute(source, "UPDATE dbo.epicsProduction2 SET billetsNo=10,billetLength=6000,billetButtLength=1000,scrapFrontLength=1000,scrapRearLength=1000,runOutLength=12000,dieMultiplicity=2,linearDencity=0.2594 WHERE die=7002");
+            projected = await Scalar(source, "SELECT " + LegacyProductionProjection.QuantitySql + " FROM dbo.epicsProduction2 ep OUTER APPLY(SELECT TOP(1) RunPc FROM dbo.ParityErpQuantities WHERE SONum=700 AND SOItemNum=2) src WHERE die=7002");
+            Check(projected == LegacyProductionRules.BilletQuantity(10, 6000, 1000, 1000, 1000, 12000, 2, 3000, (double)(float)0.2594), "SQL and legacy double-precision billet arithmetic differ.");
+            var queue = new ProductionQueueStore(source, user);
+            var row = (await queue.LoadAsync(1, 0)).First();
+            var desired = row.Copy();
+            desired.Temper = "TYPO";
+            bool rejected = false;
+            try
+            {
+                await queue.SaveAsync(row, desired);
+            }
+            catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "Unknown temper was persisted.");
+            var choices = await queue.LoadTempersAsync();
+            Check(choices.Contains("T6") && !choices.Contains("TYPO"), "Configured temper list");
+            await Execute(source, "UPDATE dbo.ParityErpQuantities SET RunPc=151 WHERE SONum=700 AND SOItemNum=1; DELETE dbo.profileCode WHERE die=7001;");
+            await Execute(source, "CREATE TRIGGER dbo.RejectParityDefault ON dbo.profileCode AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE die=7001) THROW 51000,'fixture rejection',1; END");
+            rejected = false;
+            try
+            {
+                await processor.ProcessAsync(1, CancellationToken.None);
+            }
+            catch (SqlException) { rejected = true; }
+            finally { await Execute(source, "DROP TRIGGER dbo.RejectParityDefault"); }
+            Check(rejected && await Scalar(source, "SELECT totalQuantity FROM dbo.epicsProduction2 WHERE die=7001") == 150, "Failure creating defaults must roll back preceding counter updates.");
+            using (var cancellation = new CancellationTokenSource())
+            {
+                cancellation.Cancel();
+                bool stopped = false;
+                try
+                {
+                    await processor.ProcessAsync(1, cancellation.Token);
+                }
+                catch (OperationCanceledException) { stopped = true; }
+                Check(stopped, "Cancelled synchronization continued.");
+            }
+        }
+    }
+}

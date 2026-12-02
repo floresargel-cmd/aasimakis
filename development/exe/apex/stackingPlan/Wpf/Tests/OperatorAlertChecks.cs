@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace ApexStackPlan.Wpf
+{
+    internal static class OperatorAlertChecks
+    {
+        private static void Check(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+        internal static async Task VerifyAsync(string report)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "ApexAlertChecks-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string ini = Path.Combine(directory, "app.ini");
+            DateTime utc = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+            int sends = 0;
+            Action<bool> configure = enabled => File.WriteAllText(ini, "EnableErrorEmailNotification=" + enabled.ToString().ToLowerInvariant() + "\nErrorEmailIntervalMinutes=60\nSmtpHost=127.0.0.1\nSmtpFrom=sender@example.invalid\nSmtpTo=one@example.invalid, two@example.invalid\nSmtpSubjectPrefix=\"[StackPlan Error]\"\n");
+            Func<AlertEmailSettings, string, byte[], CancellationToken, Task> fake = (settings, body, image, token) => { sends++; return Task.CompletedTask; };
+            try
+            {
+                configure(true);
+                var settings = AlertEmailSettings.Load(ini);
+                Check(settings.IntervalMinutes == 60 && settings.Port == 25 && !settings.Ssl, "INI defaults");
+                using (var message = settings.CreateMessage("fixture", null))
+                {
+                    Check(message.To.Count == 2, "Existing comma-separated recipients");
+                }
+
+                using (var service = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    service.Report("a", "Info", 1, "Reference");
+                    service.Report("w", "Warning", 1, "Warning");
+                    await service.Pending;
+                    Check(sends == 0, "Only errors email");
+                    service.Report("a", "Error", 1, "Placement error");
+                    await service.Pending;
+                    Check(sends == 1 && service.History.Count == 2, "Escalation and first send");
+                    service.Report("a", "Error", 1, "Placement error");
+                    await service.Pending;
+                    Check(service.History.Count == 2 && sends == 1, "Deduplication");
+                    service.Acknowledge();
+                    Check(service.History.All(a => a.Acknowledged && a.Active), "Acknowledge retains active fault");
+                    utc = utc.AddMinutes(59);
+                    service.Report("b", "Error", 2, "Other press error");
+                    await service.Pending;
+                    Check(sends == 1, "Global interval across presses/errors");
+                    utc = utc.AddMinutes(1);
+                    service.Report("b", "Error", 2, "Other press error");
+                    await service.Pending;
+                    Check(sends == 2, "Exact 60 minute reminder");
+                    service.Resolve("a", 1);
+                    service.Report("a", "Error", 1, "Placement error");
+                    await service.Pending;
+                    Check(service.History.Count(a => a.Key == "a") == 2, "Resolved recurrence creates history");
+                }
+                using (var restarted = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    restarted.Report("c", "Error", 1, "Restarted");
+                    await restarted.Pending;
+                    Check(sends == 2, "Interval survives restart");
+                }
+                configure(false);
+                utc = utc.AddHours(1);
+                using (var disabled = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    disabled.Report("c", "Error", 1, "Disabled");
+                    await disabled.Pending;
+                    Check(sends == 2 && disabled.History[0].Email.Contains("Disabled"), "Disabled configuration");
+                }
+                configure(true);
+                using (var failed = new OperatorAlertService(ini, null, directory, () => utc, (a, b, c, d) => { sends++; throw new IOException("private SMTP details"); }))
+                {
+                    failed.Report("c", "Error", 1, "Failure");
+                    await failed.Pending;
+                    failed.Report("c", "Error", 1, "Failure");
+                    await failed.Pending;
+                    Check(sends == 3 && !failed.History[0].Email.Contains("private") && failed.History[0].Email.Contains("failed"), "Failures consume interval and sanitize diagnostics");
+                }
+                var content = new Border { Background = Brushes.MistyRose, Width = 400, Height = 150, Child = new TextBlock { Text = "ERROR · Live basket space exceeded · Basket 115", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10) } };
+                content.Measure(new Size(400, 150));
+                content.Arrange(new Rect(0, 0, 400, 150));
+                content.UpdateLayout();
+                byte[] screenshot = ApplicationScreenshotCapture.Capture(content);
+                Check(screenshot != null && screenshot.Length > 100, "Main content PNG screenshot");
+                File.WriteAllBytes(report + ".png", screenshot);
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                try
+                {
+                    settings.Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                    var receiver = ReceiveAsync(listener, false);
+                    await SmtpAlertTransport.SendAsync(settings, "Loopback only error fixture", screenshot, CancellationToken.None);
+                    string mime = await receiver;
+                    Check(mime.Contains("StackPlan.png") && mime.Contains("image/png") && (mime.Contains("Loopback only error fixture") || mime.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("Loopback only error fixture")))), "Actual SMTP MIME body and screenshot");
+                    var rejecting = ReceiveAsync(listener, true);
+                    bool rejected = false;
+                    try
+                    {
+                        await SmtpAlertTransport.SendAsync(settings, "Rejected fixture", null, CancellationToken.None);
+                    }
+                    catch (System.Net.Mail.SmtpException) { rejected = true; }
+                    await rejecting;
+                    Check(rejected, "SMTP rejection is observable");
+                    using (var cancel = new CancellationTokenSource())
+                    {
+                        var sending = SmtpAlertTransport.SendAsync(settings, "Cancellation fixture", null, cancel.Token);
+                        using (var stalled = await listener.AcceptTcpClientAsync())
+                        {
+                            cancel.Cancel();
+                            bool cancelled = false;
+                            try
+                            {
+                                await sending;
+                            }
+                            catch (Exception) { cancelled = true; }
+                            Check(cancelled, "Stalled SMTP send can be cancelled");
+                        }
+                    }
+                }
+                finally { listener.Stop(); }
+                var current = new ProfileSnapshot { So = "SO1", Die = 1, Quantity = 10, LivePlacementFailed = true };
+                var data = new LiveProductionData { Orders = new List<ProductionOrder> { new ProductionOrder { So = "SO1", Die = 1 } }, RecordedBaskets = new PlanSnapshot { Baskets = new List<BasketSnapshot> { new BasketSnapshot { Number = 115, Profiles = new List<ProfileSnapshot> { current, new ProfileSnapshot { So = "SO0", Die = 2, Quantity = 5 } } }, new BasketSnapshot { Number = 114, Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "OLD", Die = 3, LivePlacementFailed = true } } } } } };
+                var alerts = LiveOperatorAlerts.Build(data).ToArray();
+                Check(alerts.Length == 2 && alerts.Count(a => a.Severity == "Error") == 1 && alerts.All(a => !a.Message.Contains("114")), "Current real basket only and previous reference");
+                data.HasPreviewEdits = true;
+                Check(!LiveOperatorAlerts.Build(data).Any(), "No email alerts from draft previews");
+                data.HasPreviewEdits = false;
+                current.LivePlacementFailed = false;
+                Check(LiveOperatorAlerts.Build(data).All(a => a.Severity != "Error"), "Capacity recovery");
+                var drawing = new ProfileDrawing { Outline = new RectangleGeometry(new Rect(0, 0, 100, 20)), ContactGeometry = new RectangleGeometry(new Rect(0, 0, 100, 20)) };
+                var rows = new[] { new RecordedLayer { Basket = 115, Layer = 1, So = "SO1", Die = 1, Quantity = 10, LengthMm = 1000, LinearDensity = 1 } };
+                var rules = new LayoutRules { LayerWidth = 50 };
+                var layout = NestedRecordedLayout.Build(rows, utc, new Dictionary<int, ProfileDrawing> { { 1, drawing } }, rules);
+                Check(layout.Baskets[0].Profiles[0].LivePlacementFailed, "Actual failed placement raises capacity diagnostic");
+                layout = NestedRecordedLayout.Build(rows, utc, new Dictionary<int, ProfileDrawing>(), rules);
+                Check(!layout.Baskets[0].Profiles[0].LivePlacementFailed, "Missing drawing is not a confirmed capacity error");
+                rows[0].LinearDensity = 0;
+                layout = NestedRecordedLayout.Build(rows, utc, new Dictionary<int, ProfileDrawing> { { 1, drawing } }, rules);
+                Check(!layout.Baskets[0].Profiles[0].LivePlacementFailed, "Unknown weight does not fabricate capacity error");
+                bool limited;
+                var line = new LineGeometry(new Point(0, 0), new Point(10, 0));
+                LegacyLayoutEngine.ContactOverlap(line, new LineGeometry(new Point(0, 100), new Point(10, 100)), out limited);
+                Check(limited, "Spacing safety diagnostic");
+                using (var service = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    service.Report("fixture", "Warning", 1, "Reference alert for operator review");
+                    var window = new OperatorAlertsWindow(service);
+                    App.RenderContent((FrameworkElement)window.Content, 950, 500, report + ".history.png");
+                    window.Close();
+                }
+                var main = new MainWindow();
+                using (var service = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    main.UseOperatorAlerts(service);
+                    service.Report("fixture", "Error", 1, "Live basket space exceeded · Real Basket ID 115 · SO 97508-2-1 · Profile 6593 · Layer 4 · Live Qty 24.");
+                    await service.Pending;
+                    var banner = (FrameworkElement)main.FindName("AlertBanner");
+                    Check(banner.Visibility == Visibility.Visible, "Main banner visible");
+                    App.RenderContent((FrameworkElement)main.Content, 1500, 900, report + ".main.png");
+                    service.Acknowledge();
+                    Check(banner.Visibility == Visibility.Visible, "Acknowledgement does not hide active fault");
+                    service.Resolve("fixture", 1);
+                    Check(banner.Visibility == Visibility.Collapsed, "Main banner clears on recovery");
+                }
+                main.Close();
+                File.WriteAllText(report, "PASS: existing root INI keys and recipients; error-only email; exact 60-minute global throttle across presses and restarts; failed-send throttling; disabled config; sanitized failure status; deduplication, acknowledgement, resolution/recurrence; current real basket capacity/reference alerts; preview isolation; spacing safety diagnostic; actual loopback SMTP delivery, PNG attachment, SMTP rejection and stalled-send cancellation; main-banner acknowledgement/recovery and alert-history rendering. No production database, PLC or configured email server accessed.");
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+        private static async Task<string> ReceiveAsync(TcpListener listener, bool reject)
+        {
+            using (var client = await listener.AcceptTcpClientAsync())
+            using (var stream = client.GetStream())
+            using (var reader = new StreamReader(stream, Encoding.ASCII))
+            using (var writer = new StreamWriter(stream, Encoding.ASCII) { NewLine = "\r\n", AutoFlush = true })
+            {
+                await writer.WriteLineAsync("220 localhost fixture");
+                var data = new StringBuilder();
+                bool body = false;
+                while (true)
+                {
+                    string line = await reader.ReadLineAsync();
+                    if (line == null)
+                    {
+                        break;
+                    }
+
+                    if (body)
+                    {
+                        if (line == ".")
+                        {
+                            body = false;
+                            await writer.WriteLineAsync("250 accepted");
+                        }
+                        else
+                        {
+                            data.AppendLine(line);
+                        }
+
+                        continue;
+                    }
+                    if (line.StartsWith("EHLO") || line.StartsWith("HELO"))
+                    {
+                        await writer.WriteLineAsync("250 localhost");
+                    }
+                    else if (line.StartsWith("RCPT") && reject)
+                    {
+                        await writer.WriteLineAsync("550 rejected fixture");
+                        break;
+                    }
+                    else if (line == "DATA")
+                    {
+                        body = true;
+                        await writer.WriteLineAsync("354 send data");
+                    }
+                    else if (line == "QUIT")
+                    {
+                        await writer.WriteLineAsync("221 bye");
+                        break;
+                    }
+                    else
+                    {
+                        await writer.WriteLineAsync("250 ok");
+                    }
+                }
+                return data.ToString();
+            }
+        }
+    }
+}
