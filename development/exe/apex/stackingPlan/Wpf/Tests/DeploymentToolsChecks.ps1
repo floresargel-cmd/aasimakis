@@ -45,6 +45,8 @@ enabled=TRUE
     $enabledField=$plc.GetType().GetField('Enabled',[Reflection.BindingFlags]'Instance,NonPublic')
     $pressField=$plc.GetType().GetField('Press',[Reflection.BindingFlags]'Instance,NonPublic')
     Assert-Check ($settings.Press -eq 1 -and !$enabledField.GetValue($plc)) 'Import failed to preserve the press or disable PLC.'
+    [xml]$imported=[IO.File]::ReadAllText($result.SettingsPath)
+    Assert-Check ($imported.configuration.startup.supportedRuntime.sku -eq '.NETFramework,Version=v4.8') 'Import lost the runtime configuration.'
     $first=[IO.File]::ReadAllText($result.SettingsPath)
     $refused=$false; try { & $script -SettingsSource $original -DestinationDirectory $destination | Out-Null } catch { $refused=$true }
     Assert-Check ($refused -and [IO.File]::ReadAllText($result.SettingsPath) -eq $first) 'Existing settings were overwritten without explicit replacement.'

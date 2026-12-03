@@ -40,12 +40,20 @@ namespace ApexStackPlan.Wpf
                     CapturedAt = DateTime.Now
                 };
                 var baseline = await repository.RecalculateAsync(context, new PreviewEdits(), CancellationToken.None);
+                Check(baseline.Orders.All(order => order.Destination == "HCA"), "Queue cards must use the scheduler's destination mapping.");
+                context.Destinations["100-1"] = "HCB";
+                context.Destinations.Remove("200-1");
+                var destinations = await repository.RecalculateAsync(context, new PreviewEdits(), CancellationToken.None);
+                Check(destinations.Orders[0].Destination == "HCB" && destinations.Orders[1].Destination == "Unknown"
+                    && baseline.Orders.All(order => order.Destination == "HCA") && first.Destination == "Unknown",
+                    "Destination refresh must follow each order's sales item, handle missing routes and preserve captured orders.");
+                context.Destinations["100-1"] = context.Destinations["200-1"] = "HCA";
                 var recordedBounds = baseline.RecordedBaskets.Baskets[0].Profiles[0].DrawingBounds;
                 var window = new MainWindow();
                 window.AttachPreviewRepository(repository);
                 window.DisplayLiveResult(baseline, "Editing fixture", 5);
                 window.ProductionQueue.SelectedIndex = 1;
-                Check(window.EditProfileButton.IsEnabled, "Selecting a production order must enable preview editing.");
+                Check(window.EditProfileMenuItem.IsEnabled, "Selecting a production order must enable preview editing.");
                 var editor = window.CreateProfileEditor(baseline.Orders[1]);
                 editor.RotationInput.Text = "NaN";
                 Check(!editor.TryReadSettings(), "The editor must reject non-finite rotation.");
@@ -70,7 +78,7 @@ namespace ApexStackPlan.Wpf
                 var edits = new PreviewEdits().With(second, editor.Profile, editor.Flags);
                 Check(await window.ApplyPreviewAsync(edits), "The preview edit did not recalculate.");
                 App.RenderPreview(window, imagePath + ".edited.png");
-                Check(window.ModeLabel.Text == "LOCAL PREVIEW" && window.ResetPreviewButton.IsEnabled, "Local edits must be clearly labeled and resettable.");
+                Check(window.ModeLabel.Text == "LOCAL PREVIEW" && window.ResetPreviewMenuItem.IsEnabled, "Local edits must be clearly labeled and resettable.");
                 var edited = await repository.RecalculateAsync(context, edits, CancellationToken.None);
                 Check(edited.Future.Plan.Baskets.Count >= 2 && edited.Orders[1].OnNextBasket && edited.Orders[1].OnNextLayer && !edited.Orders[0].OnNextBasket,
                     "Order placement flags must remain specific to the selected order.");
@@ -98,7 +106,7 @@ namespace ApexStackPlan.Wpf
                 invalid.Profiles[101] = new ProfilePreviewSettings { Angle = double.PositiveInfinity };
                 var shown = window.Drawing.Basket;
                 Check(!await window.ApplyPreviewAsync(invalid) && ReferenceEquals(shown, window.Drawing.Basket), "Invalid edits must retain the previous plan.");
-                Check(await window.ApplyPreviewAsync(new PreviewEdits()) && !window.ResetPreviewButton.IsEnabled && window.ModeLabel.Text == "LIVE DATA",
+                Check(await window.ApplyPreviewAsync(new PreviewEdits()) && !window.ResetPreviewMenuItem.IsEnabled && window.ModeLabel.Text == "LIVE DATA",
                     "Reset must restore captured production settings.");
                 var restored = await repository.RecalculateAsync(context, new PreviewEdits(), CancellationToken.None);
                 Check(restored.Future.Plan.Baskets[0].WeightKg == baseline.Future.Plan.Baskets[0].WeightKg

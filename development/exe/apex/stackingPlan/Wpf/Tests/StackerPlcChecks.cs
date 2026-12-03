@@ -252,7 +252,15 @@ namespace ApexStackPlan.Wpf
                         var frozen = StackerCommandPlan.Capture(1, clock, new[] { mutable });
                         mutable.LayoutLayers[0].Spacers[0] = false;
                         Check(frozen.First[0] == 1, "A staged command retained mutable drawing data.");
+                        var permittedFetch = fetch;
+                        fetch = token => { throw new ApexStackPlan.Wpf.Infrastructure.Data.DestinationChangeBlockedException("Fixture destination hold"); };
                         await automatic.StartAsync();
+                        Check(controller.Writes == 0 && automatic.Armed && automatic.DestinationHeld && !owned,
+                            "Destination hold must retain requested automatic mode without writing or retaining ownership.");
+                        fetch = permittedFetch;
+                        loads = 0;
+                        clock = clock.AddSeconds(2);
+                        await automatic.TickAsync();
                         Check(owned && automatic.Armed && controller.Writes == 2 && controller.Input[1] == 1 && controller.Input[21] == 2, "Automatic start failed to refresh, acquire and publish both banks.");
                         clock = clock.AddSeconds(2);
                         await session.PollAsync();
@@ -551,6 +559,25 @@ namespace ApexStackPlan.Wpf
                 await window.StartAutomaticAsync();
                 Check(window.AutomaticActive && controller.Input[1] == 1, "The equipment window did not arm automatic publishing.");
                 App.RenderContent((System.Windows.FrameworkElement)window.Content, 940, 860, Path.Combine(Path.GetTempPath(), "apex-wpf-automatic-equipment.png"));
+                window.HoldForDestination("Fixture destination change: replace the physical basket.");
+                int heldWrites = controller.Writes;
+                await window.StartAutomaticAsync();
+                Check(window.AutomaticActive && !window.AutomaticButton.IsEnabled && !window.SendButton.IsEnabled
+                    && window.FeedbackGrid.ItemsSource != null && controller.Writes == heldWrites,
+                    "Destination hold must disable sends and stop automatic publishing while retaining feedback.");
+                window.ObserveDestinationStatus(new DestinationChangeStatus());
+                current = 4;
+                await Task.Delay(2100);
+                await (Task)typeof(StackerEquipmentWindow).GetMethod("PollAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(window, null);
+                Check(window.AutomaticActive && controller.Input[1] == 4 && controller.Writes > heldWrites,
+                    "An already-active automatic session must continue with a fresh plan after verified release.");
+                window.HoldForDestination("Fixture second destination change");
+                window.StopPublishingButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                int stoppedWrites = controller.Writes;
+                window.ObserveDestinationStatus(new DestinationChangeStatus());
+                await Task.Delay(2100);
+                await (Task)typeof(StackerEquipmentWindow).GetMethod("PollAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(window, null);
+                Check(!window.AutomaticActive && controller.Writes == stoppedWrites, "An operator stop during a destination hold must cancel automatic continuation.");
                 window.Invalidate("Fixture live-source change.");
                 int before = controller.Writes;
                 await window.ConnectAsync();

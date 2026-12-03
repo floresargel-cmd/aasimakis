@@ -1,4 +1,5 @@
 using System;
+using ApexStackPlan.Wpf.Infrastructure.Data;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -82,6 +83,11 @@ namespace ApexStackPlan.Wpf
         {
             get; private set;
         }
+        internal bool DestinationHeld
+        {
+            get; private set;
+        }
+        internal string DestinationHoldMessage { get; private set; } = "";
         internal StackerCommandPlan CurrentPlan
         {
             get; private set;
@@ -142,34 +148,89 @@ namespace ApexStackPlan.Wpf
             int run = ++generation;
             try
             {
-                await authorize();
-                Check(run);
-                await acquire();
-                Check(run);
-                var result = await CaptureAsync(lifetime.Token);
-                Check(run);
-                if (result.Error != null)
-                {
-                    throw new InvalidDataException("Production could not be refreshed. Automatic publishing was not started.", result.Error);
-                }
-
-                Validate(result.Plan);
-                await authorize();
-                Check(run);
-                await session.PollAsync();
-                Check(run);
-                Validate(result.Plan);
-                await session.PublishAsync(result.Plan.First, result.Plan.Second, lifetime.Token);
-                Check(run);
-                CurrentPlan = result.Plan;
-                PublishCount++;
-                Armed = true;
-                lastAuthorization = utcNow();
-                nextLoad = utcNow() + interval;
+                await PublishFreshAsync(run);
             }
-            catch { Stop(); throw; }
+            catch (Exception error) { HandleFailure(error); }
             finally { processing = false; }
         }
+        private async Task PublishFreshAsync(int run)
+        {
+            await authorize();
+            Check(run);
+            await acquire();
+            Check(run);
+            var result = await CaptureAsync(lifetime.Token);
+            Check(run);
+            if (result.Error != null)
+            {
+                throw new InvalidDataException("Production could not be refreshed. Automatic publishing was not started.", result.Error);
+            }
+
+            Validate(result.Plan);
+            await authorize();
+            Check(run);
+            await session.PollAsync();
+            Check(run);
+            Validate(result.Plan);
+            await session.PublishAsync(result.Plan.First, result.Plan.Second, lifetime.Token);
+            Check(run);
+            CurrentPlan = result.Plan;
+            PublishCount++;
+            Armed = true;
+            lastAuthorization = utcNow();
+            nextLoad = utcNow() + interval;
+            DestinationHeld = false;
+            DestinationHoldMessage = "";
+        }
+
+        internal void HoldForDestination(string message)
+        {
+            if (!Armed && (!processing || lifetime == null))
+            {
+                return;
+            }
+            if (DestinationHeld)
+            {
+                DestinationHoldMessage = message;
+                return;
+            }
+            PauseForDestination(message);
+        }
+
+        private void PauseForDestination(string message)
+        {
+            generation++;
+            lifetime?.Cancel();
+            lifetime?.Dispose();
+            lifetime = new CancellationTokenSource();
+            Armed = true;
+            DestinationHeld = true;
+            DestinationHoldMessage = message;
+            CurrentPlan = null;
+            pending = null;
+            session.StopPublishing();
+            release();
+            nextLoad = utcNow().AddSeconds(2);
+        }
+
+        private void HandleFailure(Exception error)
+        {
+            if (DestinationHeld && error is OperationCanceledException)
+            {
+                return;
+            }
+            for (Exception cause = error; cause != null; cause = cause.InnerException)
+            {
+                if (cause is DestinationChangeBlockedException)
+                {
+                    PauseForDestination(cause.Message);
+                    return;
+                }
+            }
+            Stop();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+        }
+
         internal async Task TickAsync()
         {
             if (!Armed || processing)
@@ -181,6 +242,16 @@ namespace ApexStackPlan.Wpf
             int run = generation;
             try
             {
+                if (DestinationHeld)
+                {
+                    if (utcNow() < nextLoad)
+                    {
+                        return;
+                    }
+                    nextLoad = utcNow().AddSeconds(2);
+                    await PublishFreshAsync(run);
+                    return;
+                }
                 if (pending != null && pending.IsCompleted)
                 {
                     var result = await pending;
@@ -224,13 +295,15 @@ namespace ApexStackPlan.Wpf
                     pending = CaptureAsync(lifetime.Token);
                 }
             }
-            catch { Stop(); throw; }
+            catch (Exception error) { HandleFailure(error); }
             finally { processing = false; }
         }
         internal void Stop()
         {
             generation++;
             Armed = false;
+            DestinationHeld = false;
+            DestinationHoldMessage = "";
             lifetime?.Cancel();
             lifetime?.Dispose();
             lifetime = null;

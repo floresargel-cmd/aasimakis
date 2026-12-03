@@ -14,6 +14,11 @@ namespace ApexStackPlan.Wpf
     {
         protected override async void OnStartup(StartupEventArgs e)
         {
+            ApplicationLog.Configure(ProductionConnectionSettings.FindSettingsFile());
+            ApplicationLog.Info("Application starting; version " + typeof(App).Assembly.GetName().Version + ".");
+            DispatcherUnhandledException += (sender, args) => ApplicationLog.Error("Unhandled UI exception.", args.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (sender, args) => ApplicationLog.Error("Unhandled application exception; terminating=" + args.IsTerminating + ".", args.ExceptionObject as Exception);
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (sender, args) => ApplicationLog.Error("Unobserved background task exception.", args.Exception);
             base.OnStartup(e);
             if (e.Args.Length == 2 && e.Args[0] == "--verify-alerts")
             {
@@ -93,7 +98,7 @@ namespace ApexStackPlan.Wpf
                 try
                 {
                     await StackerPlcChecks.VerifyAsync();
-                    File.WriteAllText(e.Args[1], "PASS: loopback PLC simulator; INT/DINT, direct/routed CIP, fragmented packets, legacy spacer/comb mapping, read-only connect, both command banks, independent XOUT feedback, stale-data rejection, lost/rejected acknowledgements, partial writes, readback mismatch, sender-context validation, automatic changed-plan publishing, empty-bank clearing, heartbeat during slow loads, source expiry, revoked permissions, cancellation/restart and no replay after uncertain automatic writes. No production equipment accessed.");
+                    File.WriteAllText(e.Args[1], "PASS: destination-hold automatic continuation, fresh-plan capture and Stop cancellation; loopback PLC simulator; INT/DINT, direct/routed CIP, fragmented packets, legacy spacer/comb mapping, read-only connect, both command banks, independent XOUT feedback, stale-data rejection, lost/rejected acknowledgements, partial writes, readback mismatch, sender-context validation, automatic changed-plan publishing, empty-bank clearing, heartbeat during slow loads, source expiry, revoked permissions, cancellation/restart and no replay after uncertain automatic writes. No production equipment accessed.");
                     Shutdown(0);
                 }
                 catch (Exception error) { File.WriteAllText(e.Args[1], "FAIL: " + error); Shutdown(1); }
@@ -173,7 +178,7 @@ namespace ApexStackPlan.Wpf
                 try
                 {
                     await DatabaseSaveChecks.VerifyDatabaseAsync();
-                    File.WriteAllText(e.Args[1], "PASS: actual SQL deadlock/lock-timeout retries, exactly-once transaction effects, rollback/cancellation, shared unit-of-work repositories, legacy ERP/history synchronization, billet yield, new-die defaults, temper validation, sync rollback/press isolation, Ready density precision, inline edit parity, atomic production/profile/flag saves, Double/length spacer recalculation, manual spacer override preservation, profile/order saves, automatic spacer persistence, missing rows, retry, field-level conflict checks, transaction rollback, identity/status checks, login/role validation, status and quantity changes, virtual jobs, queue ordering, press isolation, cancellation, physical basket identity, layer/comb saves, ready quantities, per-load duplicate prevention, equipment-state conflicts, weight limits, atomic basket rollback, periodic initial-job activation, pending-request normalization, processor ownership, press isolation, rollback/cancellation, retained notification refreshes, oven inventory identity mapping, transactional oven queue reordering, shared planning settings, per-account profile limits, field-level settings conflicts, missing rows, notifications, settings rollback and production deletion with stale-row/session checks, press/history isolation, retry and trigger/notification rollback.");
+                    File.WriteAllText(e.Args[1], "PASS: physical-replacement-only release without Ready or quantity changes; durable destination hold, restart, physical identity, on-press blocking; actual SQL deadlock/lock-timeout retries, exactly-once transaction effects, rollback/cancellation, shared unit-of-work repositories, legacy ERP/history synchronization, billet yield, new-die defaults, temper validation, sync rollback/press isolation, Ready density precision, inline edit parity, atomic production/profile/flag saves, Double/length spacer recalculation, manual spacer override preservation, profile/order saves, automatic spacer persistence, missing rows, retry, field-level conflict checks, transaction rollback, identity/status checks, login/role validation, status and quantity changes, virtual jobs, queue ordering, press isolation, cancellation, physical basket identity, layer/comb saves, ready quantities, per-load duplicate prevention, equipment-state conflicts, weight limits, atomic basket rollback, periodic initial-job activation, pending-request normalization, processor ownership, press isolation, rollback/cancellation, retained notification refreshes, oven inventory identity mapping, transactional oven queue reordering, shared planning settings, per-account profile limits, field-level settings conflicts, missing rows, notifications, settings rollback and production deletion with stale-row/session checks, press/history isolation, retry and trigger/notification rollback.");
                     Shutdown(0);
                 }
                 catch (Exception error) { File.WriteAllText(e.Args[1], "FAIL: " + error.GetType().Name + (error is SqlException ? " SQL error " + ((SqlException)error).Number : " " + error.Message)); Shutdown(1); }
@@ -316,11 +321,13 @@ namespace ApexStackPlan.Wpf
                     VerifyDxf();
                     await TransactionResilienceChecks.VerifyAsync();
                     await ArchitectureChecks.VerifyAsync();
+                    DestinationChangeChecks.Verify();
                     LegacyProductionParityChecks.Verify();
                     LiveRefreshScheduleChecks.Verify(e.Args[1]);
                     PlanningSettingsChecks.VerifyGeometry();
                     OperatorActionChecks.Verify(e.Args[1]);
                     DeploymentChecks.Verify();
+                    LoggingChecks.Verify();
                     LayoutChecks.Verify();
                     FutureSchedulingChecks.Verify();
                     SpacerSelectionChecks.Verify();
@@ -399,7 +406,7 @@ namespace ApexStackPlan.Wpf
 
                     RenderPreview(window, e.Args[1]);
                     RenderContent((FrameworkElement)window.Content, 1050, 700, e.Args[1] + ".compact.png");
-                    File.WriteAllText(e.Args[1] + ".result.txt", "PASS: MVC/MVVM controller/repository contracts, dashboard bindings, transaction-scope isolation, bounded retry/backoff, uncertain-commit protection, legacy unset-Double handling, billet arithmetic, multiplicity range/overflow, legacy refresh interval mapping, Now/Next timer deadlines, pause/resume/retry/overlap handling, future scheduling, weight/spacer budgets, current-basket continuation, double length, temper/destination/manual splits, unscheduled-demand accounting, legacy nesting/comb limits, automatic spacer selection, original basket hardware DXF, local profile/spacer editing, edit/reset isolation, legacy order/per-profile drawing colors, expandable order details, 31,250 legacy oven placement cases, oven capacity/length/occupancy handling, settings validation, arc-aware geometry caching, operator shortcut/text-edit isolation, virtual-die validation, deletion audit escaping, offline help search and WPF rendering.");
+                    File.WriteAllText(e.Args[1] + ".result.txt", "PASS: destination-change hold/replacement and PLC-bank separation; MVC/MVVM controller/repository contracts, dashboard bindings, transaction-scope isolation, bounded retry/backoff, uncertain-commit protection, legacy unset-Double handling, billet arithmetic, multiplicity range/overflow, configured INFO/WARN/ERROR logging, daily rollover, concurrent writes and sink fallback, legacy refresh interval mapping, Now/Next timer deadlines, pause/resume/retry/overlap handling, future scheduling, weight/spacer budgets, current-basket continuation, double length, temper/destination/manual splits, unscheduled-demand accounting, legacy nesting/comb limits, automatic spacer selection, original basket hardware DXF, local profile/spacer editing, edit/reset isolation, legacy order/per-profile drawing colors, expandable order details, 31,250 legacy oven placement cases, oven capacity/length/occupancy handling, settings validation, arc-aware geometry caching, operator shortcut/text-edit isolation, virtual-die validation, deletion audit escaping, offline help search and WPF rendering.");
                     Shutdown(0);
                 }
                 catch (Exception error) { File.WriteAllText(e.Args[1] + ".result.txt", error.ToString()); Shutdown(1); }
@@ -416,6 +423,12 @@ namespace ApexStackPlan.Wpf
             {
                 await main.ConnectOnStartupAsync();
             }
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            ApplicationLog.Info("Application stopped; exit code " + e.ApplicationExitCode + ".");
+            base.OnExit(e);
         }
 
         internal static void RenderPreview(MainWindow window, string filename)

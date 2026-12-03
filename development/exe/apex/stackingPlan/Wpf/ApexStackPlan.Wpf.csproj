@@ -34,6 +34,8 @@
     <None Include="App.config" />
     <None Include="Tests\Test-Architecture.ps1" />
     <Compile Include="Infrastructure\Data\SqlUnitOfWork.cs" />
+    <Compile Include="Infrastructure\Logging\FileLogger.cs" />
+    <Compile Include="Tests\LoggingChecks.cs" />
     <Compile Include="Domain\ProductionEditValidator.cs" />
     <Compile Include="Application\ProductionController.cs" />
     <Compile Include="Application\ApplicationServices.cs" />
@@ -68,6 +70,7 @@
     <Compile Include="Tests\DeploymentChecks.cs" />
     <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Xml" /><Reference Include="System.Data" />
     <Reference Include="System.Transactions" />
+    <Reference Include="System.Configuration" />
     <Reference Include="System.Runtime.Serialization" /><Reference Include="System.Xaml" />
     <Reference Include="WindowsBase" /><Reference Include="PresentationCore" /><Reference Include="PresentationFramework" />
     <ApplicationDefinition Include="App.xaml" />
@@ -123,6 +126,7 @@
     <Compile Include="Tests\DatabaseSaveChecks.cs" />
     <Compile Include="Tests\QueueAccessChecks.cs" />
     <Compile Include="Tests\PreviewEditingChecks.cs" />
+    <Compile Include="Domain\Production\DestinationChangeHold.cs" /><Compile Include="Infrastructure\Data\DestinationChangeStore.cs" /><Compile Include="Tests\DestinationChangeChecks.cs" />
     <Compile Include="App.xaml.cs"><DependentUpon>App.xaml</DependentUpon></Compile>
     <Compile Include="Presentation\Views\MainWindow.xaml.cs"><DependentUpon>MainWindow.xaml</DependentUpon></Compile>
     <Compile Include="Domain\Planning\PlanSnapshot.cs" /><Compile Include="Presentation\Controls\BasketDrawing.cs" />

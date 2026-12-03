@@ -27,11 +27,12 @@ namespace ApexStackPlan.Wpf
             try
             {
                 Session = await OperatorSession.LoginAsync(connectionString, UserInput.Text, PasswordInput.Password, CancellationToken.None);
+                ApplicationLog.Info("Operator signed in; account ID " + Session.Id + ".");
                 busy = false;
                 DialogResult = true;
             }
-            catch (UnauthorizedAccessException error) { LoginError.Text = error.Message; }
-            catch (Exception) { LoginError.Text = "Could not verify the application account. Check the database connection."; }
+            catch (UnauthorizedAccessException error) { ApplicationLog.Warning("Operator sign-in rejected.", error); LoginError.Text = error.Message; }
+            catch (Exception error) { ApplicationLog.Error("Operator sign-in verification failed.", error); LoginError.Text = "Could not verify the application account. Check the database connection."; }
             finally { PasswordInput.Clear(); busy = false; IsEnabled = true; }
         }
     }

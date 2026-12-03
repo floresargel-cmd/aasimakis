@@ -202,6 +202,7 @@ SET IDENTITY_INSERT dbo.epicsProduction2 ON; INSERT dbo.epicsProduction2(tid,soN
                 await ApexStackPlan.Wpf.Tests.TransactionResilienceChecks.VerifyDatabaseAsync(test);
                 await QueueAccessChecks.VerifyAsync(test, user);
                 await BasketOperationsChecks.VerifyAsync(test, user);
+                await DestinationChangeChecks.VerifyDatabaseAsync(test, user);
                 await EquipmentCommandLease.VerifyAsync(test);
                 await BackgroundProductionChecks.VerifyAsync(test, user);
                 await LegacyProductionParityChecks.VerifyDatabaseAsync(test, user);

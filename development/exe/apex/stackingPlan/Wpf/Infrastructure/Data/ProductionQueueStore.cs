@@ -180,6 +180,10 @@ namespace ApexStackPlan.Wpf
             {
                 ValidateChanges(original, desired, roles);
                 var current = await LockedRow(connection, transaction, original);
+                if (desired.Status == 1 && original.Status != 1)
+                {
+                    await DestinationChangeStore.DemandNoHoldAsync(connection, transaction, original.Press, cancellationToken, desired.So);
+                }
                 var before = original.Values();
                 var actual = current.Values();
                 var changes = desired.Values().Where(value => !Same(value.Key, before[value.Key], value.Value)).ToArray();

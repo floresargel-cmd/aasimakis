@@ -8,25 +8,50 @@ namespace ApexStackPlan.Wpf
         internal static void Verify()
         {
             string folder = Path.Combine(Path.GetTempPath(), "ApexDeploymentChecks_" + Guid.NewGuid().ToString("N"));
-            string executable = Path.Combine(folder, "bin"), local = Path.Combine(folder, "local"), common = Path.Combine(folder, "common");
-            string machineFile = Path.Combine(common, "APEX", "StackingPlan", "app.ini"), userFile = Path.Combine(local, "ApexStackPlan.Wpf", "app.ini"), adjacent = Path.Combine(executable, "app.ini");
+            string adjacent = Path.Combine(folder, "App.config");
             try
             {
-                Directory.CreateDirectory(executable);
-                Directory.CreateDirectory(Path.GetDirectoryName(machineFile));
-                Directory.CreateDirectory(Path.GetDirectoryName(userFile));
-                File.WriteAllText(adjacent, "fixture adjacent");
-                Check(ProductionConnectionSettings.FindSettingsFile(executable, local, common) == adjacent);
-                File.WriteAllText(machineFile, "fixture machine");
-                Check(ProductionConnectionSettings.FindSettingsFile(executable, local, common) == machineFile);
-                File.WriteAllText(userFile, "fixture user");
-                Check(ProductionConnectionSettings.FindSettingsFile(executable, local, common) == userFile);
-                File.Delete(userFile);
-                Check(ProductionConnectionSettings.FindSettingsFile(executable, local, common) == machineFile);
-                File.Delete(machineFile);
-                File.Delete(adjacent);
-                File.WriteAllText(adjacent + ".example", "not configured");
-                Check(ProductionConnectionSettings.FindSettingsFile(executable, local, common) == null);
+                Directory.CreateDirectory(folder);
+                Check(ProductionConnectionSettings.FindSettingsFile() == AppDomain.CurrentDomain.SetupInformation.ConfigurationFile);
+                string legacy = Path.Combine(folder, "app.ini");
+                File.WriteAllText(legacy, "[Database.Main.Remote]\nServer=fixture.invalid\nDatabase=fixture\n[Drawings]\nRootDirectory=\\\\fixture\\drawings\n");
+                var xml = new System.Xml.XmlDocument();
+                xml.LoadXml("<configuration><appSettings /></configuration>");
+                foreach (var pair in ProductionConnectionSettings.ReadValues(legacy))
+                {
+                    var entry = xml.CreateElement("add");
+                    entry.SetAttribute("key", pair.Key.TrimStart('/'));
+                    entry.SetAttribute("value", pair.Value);
+                    xml.DocumentElement.FirstChild.AppendChild(entry);
+                }
+                Action<string, string> add = (key, value) =>
+                {
+                    var entry = xml.CreateElement("add"); entry.SetAttribute("key", key); entry.SetAttribute("value", value);
+                    xml.DocumentElement.FirstChild.AppendChild(entry);
+                };
+                add("SmtpHost", "fixture.invalid"); add("SmtpSubjectPrefix", "A & B <test>");
+                add("EnableErrorEmailNotification", "true"); add("StackPlan/MaxWeightOfBasketCrane1", "1600");
+                add("Runtime/AutoLogin", "false"); add("Runtime/LoginName", "viewer");
+                add("StackPlan/MainTimerSeconds", "2"); add("StackPlan/DbCheckSeconds", "120");
+                add("Wpf.Plc/Enabled", "false");
+                xml.Save(adjacent);
+                var configured = ProductionConnectionSettings.Load(adjacent);
+                Check(configured.DrawingDirectory == ProductionConnectionSettings.Load(legacy).DrawingDirectory);
+                Check(!configured.AutoLoginEnabled && configured.StartupLoginName == "viewer");
+                Check(configured.HeaderRefreshSeconds == 2 && configured.RefreshSeconds == 120);
+                Check(configured.LayoutForPress(1).MaxBasketWeight == 1600 && !configured.Plc.Enabled);
+                var email = AlertEmailSettings.Load(adjacent);
+                Check(email.Enabled && email.Host == "fixture.invalid" && email.Prefix == "A & B <test>");
+                // Mapped files must be read afresh, including email settings.
+                xml.DocumentElement.FirstChild.LastChild.Attributes["value"].Value = "true";
+                xml.Save(adjacent);
+                Check(ProductionConnectionSettings.Load(adjacent).Plc.Enabled);
+                File.WriteAllText(adjacent, "<configuration><appSettings>");
+                bool rejected = false;
+                try { ProductionConnectionSettings.Load(adjacent); }
+                catch (System.Configuration.ConfigurationErrorsException) { rejected = true; }
+                Check(rejected);
+                adjacent = legacy;
                 string profile = "[Database.Main.Remote]\nServer=fixture.invalid\nDatabase=fixture\n";
                 File.WriteAllText(adjacent, profile);
                 var settings = ProductionConnectionSettings.Load(adjacent);
@@ -56,7 +81,7 @@ namespace ApexStackPlan.Wpf
         {
             if (!value)
             {
-                throw new InvalidDataException("Deployment settings discovery precedence failed.");
+                throw new InvalidDataException("Application configuration checks failed.");
             }
         }
     }

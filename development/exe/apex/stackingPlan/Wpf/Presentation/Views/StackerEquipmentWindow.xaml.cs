@@ -1,4 +1,5 @@
 using System;
+using ApexStackPlan.Wpf.Infrastructure.Data;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -23,6 +24,8 @@ namespace ApexStackPlan.Wpf
         private StackerPlcSession session;
         private bool busy, closed;
         private bool invalidated;
+        private bool _destinationHeld;
+        private DateTime _nextDestinationCheck;
         private AutomaticPlanPublisher automatic;
         private CancellationTokenSource manualPublish;
         internal event Action<string> EquipmentStatusChanged;
@@ -57,7 +60,7 @@ namespace ApexStackPlan.Wpf
             this.acquireOwnership = acquireOwnership;
             this.releaseOwnership = releaseOwnership ?? (() => { });
             this.refreshSeconds = refreshSeconds;
-            Endpoint.Text = "Press " + settings.Press + " · " + settings.Host + ":" + settings.Port + " · XIN / XOUT · " + (settings.Enabled ? "Configured" : "Disabled in app.ini");
+            Endpoint.Text = "Press " + settings.Press + " · " + settings.Host + ":" + settings.Port + " · XIN / XOUT · " + (settings.Enabled ? "Configured" : "Disabled in App.config");
             try
             {
                 first = StackerPlcSession.Encode(plan.ElementAtOrDefault(0));
@@ -101,8 +104,46 @@ namespace ApexStackPlan.Wpf
             ConnectButton.IsEnabled = false;
             Status.Text = reason + " Close equipment and reopen it for the current live session.";
         }
+        internal void HoldForDestination(string message)
+        {
+            _destinationHeld = true;
+            manualPublish?.Cancel();
+            automatic?.HoldForDestination(message);
+            session?.StopPublishing();
+            releaseOwnership();
+            AutomaticStatus.Text = "Destination change - waiting for a replacement physical basket. Existing automatic mode will continue when verified.";
+            Status.Foreground = System.Windows.Media.Brushes.DarkRed;
+            Status.Text = message;
+            EquipmentStatusChanged?.Invoke("Equipment · Destination hold");
+            SendButton.IsEnabled = false;
+            AutomaticButton.IsEnabled = false;
+        }
+
+        internal void ObserveDestinationStatus(DestinationChangeStatus status)
+        {
+            _destinationHeld = status.Blocked;
+            if (_destinationHeld)
+            {
+                SendButton.IsEnabled = false;
+                AutomaticButton.IsEnabled = false;
+            }
+            else if (session?.Feedback != null)
+            {
+                Show(session.Feedback);
+            }
+        }
+
         private void Error(Exception error)
         {
+            for (var cause = error; cause != null; cause = cause.InnerException)
+            {
+                if (cause is DestinationChangeBlockedException)
+                {
+                    HoldForDestination(cause.Message);
+                    return;
+                }
+            }
+            ApplicationLog.Error("Equipment connection or command failed; Press " + settings.Press + ".", error);
             Faulted?.Invoke();
             Stop();
             Status.Foreground = System.Windows.Media.Brushes.DarkRed;
@@ -155,6 +196,7 @@ namespace ApexStackPlan.Wpf
 
                 Show(observed);
                 Status.Foreground = System.Windows.Media.Brushes.DarkGreen;
+                ApplicationLog.Info("Equipment connected for monitoring; Press " + settings.Press + ".");
                 Status.Text = "Connected · Read-only feedback. No commands sent.";
                 timer.Start();
             }
@@ -166,6 +208,7 @@ namespace ApexStackPlan.Wpf
             if (!busy)
             {
                 Stop();
+                ApplicationLog.Info("Equipment disconnected; command heartbeat stopped; Press " + settings.Press + ".");
                 Status.Text = "Disconnected. Command heartbeat stopped.";
             }
         }
@@ -190,11 +233,12 @@ namespace ApexStackPlan.Wpf
                 PlanWord = displayedWords == null ? "—" : displayedWords[row.Layer - 1].ToString()
             }).ToList();
             FeedbackTime.Text = "Last equipment read · " + observed.CapturedUtc.ToLocalTime().ToString("HH:mm:ss") + " · Feedback comb mask " + observed.Output[16] + " · Input comb mask " + observed.Input[16];
-            SendButton.IsEnabled = authorize != null && first != null && session?.Healthy == true && !AutomaticActive;
-            AutomaticButton.IsEnabled = automatic != null && session?.Healthy == true && !AutomaticActive;
+            bool destinationHeld = _destinationHeld || automatic?.DestinationHeld == true;
+            SendButton.IsEnabled = !destinationHeld && authorize != null && first != null && session?.Healthy == true && !AutomaticActive;
+            AutomaticButton.IsEnabled = !destinationHeld && automatic != null && session?.Healthy == true && !AutomaticActive;
             StopPublishingButton.IsEnabled = session?.Publishing == true || AutomaticActive;
             BasketButton.IsEnabled = basketOperations != null && session?.Healthy == true;
-            EquipmentStatusChanged?.Invoke(AutomaticActive ? "Equipment · Automatic publishing" : session?.Publishing == true ? "Equipment · Manual command active" : "Equipment · Monitoring");
+            EquipmentStatusChanged?.Invoke(destinationHeld ? "Equipment · Destination hold" : AutomaticActive ? "Equipment · Automatic publishing" : session?.Publishing == true ? "Equipment · Manual command active" : "Equipment · Monitoring");
         }
         private async Task PollAsync()
         {
@@ -215,9 +259,23 @@ namespace ApexStackPlan.Wpf
 
                 if (AutomaticActive)
                 {
+                    bool wasHeld = automatic.DestinationHeld;
                     await automatic.TickAsync();
+                    if (wasHeld && !automatic.DestinationHeld)
+                    {
+                        Status.Foreground = System.Windows.Media.Brushes.DarkGreen;
+                        Status.Text = "Physical basket replacement verified. Automatic production continued with a fresh plan.";
+                    }
                     observed = session.Feedback;
-                    AutomaticStatus.Text = "Automatic publishing · " + automatic.CurrentPlan.Caption + " · Database capture " + automatic.CurrentPlan.CapturedUtc.ToLocalTime().ToString("HH:mm:ss") + " · " + automatic.PublishCount + " plans sent";
+                    _destinationHeld = automatic.DestinationHeld;
+                    AutomaticStatus.Text = automatic.DestinationHeld ? automatic.DestinationHoldMessage : "Automatic publishing · " + automatic.CurrentPlan.Caption + " · Database capture " + automatic.CurrentPlan.CapturedUtc.ToLocalTime().ToString("HH:mm:ss") + " · " + automatic.PublishCount + " plans sent";
+                }
+                else if (_destinationHeld && authorize != null && DateTime.UtcNow >= _nextDestinationCheck)
+                {
+                    _nextDestinationCheck = DateTime.UtcNow.AddSeconds(2);
+                    await authorize();
+                    _destinationHeld = false;
+                    Status.Text = "Basket change verified. Monitoring continues.";
                 }
                 else if (session.Publishing && DateTime.UtcNow - lastAuthorization >= TimeSpan.FromSeconds(5))
                 {
@@ -233,7 +291,7 @@ namespace ApexStackPlan.Wpf
         }
         private async void Send(object sender, RoutedEventArgs args)
         {
-            if (busy || session == null || first == null || authorize == null || AutomaticActive)
+            if (busy || _destinationHeld || session == null || first == null || authorize == null || AutomaticActive)
             {
                 return;
             }
@@ -251,6 +309,7 @@ namespace ApexStackPlan.Wpf
                 await session.PollAsync();
                 operation.Token.ThrowIfCancellationRequested();
                 await session.PublishAsync(first, second, operation.Token);
+                ApplicationLog.Info("Manual equipment command acknowledged and read back; Press " + settings.Press + ".");
                 Show(session.Feedback);
                 Status.Foreground = System.Windows.Media.Brushes.DarkGreen;
                 Status.Text = "PLC write acknowledged · Both command banks match XIN readback. XOUT equipment feedback continues below. Heartbeat is active while this window remains connected.";
@@ -265,7 +324,7 @@ namespace ApexStackPlan.Wpf
         }
         internal async Task StartAutomaticAsync()
         {
-            if (busy || automatic == null || invalidated)
+            if (busy || _destinationHeld || automatic == null || invalidated)
             {
                 return;
             }
@@ -276,10 +335,12 @@ namespace ApexStackPlan.Wpf
                 StopPublishingButton.IsEnabled = true;
                 Status.Text = "Starting automatic publishing from current database production…";
                 await automatic.StartAsync();
+                ApplicationLog.Info("Automatic equipment publishing started; Press " + settings.Press + ".");
                 Show(session.Feedback);
                 Status.Foreground = System.Windows.Media.Brushes.DarkGreen;
-                AutomaticStatus.Text = "Automatic publishing active · Every " + refreshSeconds + "s · " + automatic.CurrentPlan.Caption;
-                Status.Text = "Initial production plan acknowledged and read back. Refreshed database plans will publish automatically; local previews are excluded.";
+                _destinationHeld = automatic.DestinationHeld;
+                AutomaticStatus.Text = automatic.DestinationHeld ? automatic.DestinationHoldMessage : "Automatic publishing active · Every " + refreshSeconds + "s · " + automatic.CurrentPlan.Caption;
+                Status.Text = automatic.DestinationHeld ? "Waiting for a different stationary physical basket. No Ready confirmation is required." : "Initial production plan acknowledged and read back. Refreshed database plans will publish automatically; local previews are excluded.";
             }
             catch (OperationCanceledException) { HandleStoppedOperation(); }
             catch (Exception error) { Error(error); }
@@ -293,6 +354,7 @@ namespace ApexStackPlan.Wpf
             automatic?.Stop();
             session?.StopPublishing();
             releaseOwnership();
+            ApplicationLog.Info("Automatic equipment publishing stopped; Press " + settings.Press + ".");
             AutomaticStatus.Text = "Automatic publishing stopped. Command heartbeat stopped.";
             Status.Text = "Stored PLC command values were retained. Monitoring continues; starting automatic mode requires a fresh database plan.";
             if (session?.Healthy == true)

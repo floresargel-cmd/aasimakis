@@ -15,3 +15,10 @@ BEGIN
         CONSTRAINT PK_WpfBasketReadyReceipts PRIMARY KEY (PressNumber, BasketId, FillGeneration)
     );
 END;
+
+-- Durable per-press destination-change publishing interlock.
+IF OBJECT_ID('dbo.WpfDestinationChangeState','U') IS NULL
+ CREATE TABLE dbo.WpfDestinationChangeState(
+ PressNumber int NOT NULL PRIMARY KEY, BasketId int NOT NULL, BasketNumber int NOT NULL,
+ FillGeneration int NOT NULL, ItemKey varchar(80) NOT NULL, Destination varchar(10) NOT NULL,
+ Held bit NOT NULL, UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());

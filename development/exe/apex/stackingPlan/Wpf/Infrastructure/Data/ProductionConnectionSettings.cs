@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Data.SqlClient;
 using System.IO;
 using System.Text;
@@ -134,34 +135,31 @@ namespace ApexStackPlan.Wpf
 
         public static string FindSettingsFile()
         {
-            return FindSettingsFile(AppDomain.CurrentDomain.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
-        }
-
-        internal static string FindSettingsFile(string root, string localData, string commonData)
-        {
-            // Machine settings are separate from MSI-owned files and survive repair/upgrades/uninstall.
-            foreach (string candidate in new[] { Path.Combine(localData, "ApexStackPlan.Wpf", "app.ini"), Path.Combine(commonData, "APEX", "StackingPlan", "app.ini") })
-            {
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            foreach (var relative in new[] { "app.ini", @"..\..\apexStackingPlan.5.7.0\app.ini", @"..\..\..\exe\apex\stackingPlan\app.ini" })
-            {
-                var candidate = Path.GetFullPath(Path.Combine(root, relative));
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-            return null;
+            string filename = AppDomain.CurrentDomain.SetupInformation.ConfigurationFile;
+            return File.Exists(filename) ? filename : null;
         }
 
         internal static Dictionary<string, string> ReadValues(string filename)
         {
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!filename.EndsWith(".ini", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(filename))
+                {
+                    throw new FileNotFoundException("The application configuration file was not found.", filename);
+                }
+                var map = new ExeConfigurationFileMap { ExeConfigFilename = Path.GetFullPath(filename) };
+                var configuration = ConfigurationManager.OpenMappedExeConfiguration(map, ConfigurationUserLevel.None);
+                foreach (KeyValueConfigurationElement setting in configuration.AppSettings.Settings)
+                {
+                    string key = setting.Key;
+                    // Root INI keys (email) have no section; keep the shared reader's key shape.
+                    values[key.Contains("/") ? key : "/" + key] = setting.Value;
+                }
+                return values;
+            }
+
+            // Explicit legacy imports and verification inputs only; startup uses the exe.config.
             string section = "";
             foreach (string line in File.ReadAllLines(filename, Encoding.UTF8))
             {
@@ -263,8 +261,8 @@ namespace ApexStackPlan.Wpf
                 ArcAngleForLine = PositiveNumber(get("Runtime/ArcAngleForLine", "20"), 20),
                 press1Width = PositiveNumber(get("StackPlan/MaxLayerWidthP1", "1175"), 1175),
                 press2Width = PositiveNumber(get("StackPlan/MaxLayerWidthP2", "1175"), 1175),
-                press1MaxWeight = PositiveNumber(get("StackPlan/MAX_WEIGHT_OF_BASKET_CRANE1", "1750"), 1750),
-                press2MaxWeight = PositiveNumber(get("StackPlan/MAX_WEIGHT_OF_BASKET_CRANE2", "1750"), 1750),
+                press1MaxWeight = PositiveNumber(get("StackPlan/MaxWeightOfBasketCrane1", get("StackPlan/MAX_WEIGHT_OF_BASKET_CRANE1", "1750")), 1750),
+                press2MaxWeight = PositiveNumber(get("StackPlan/MaxWeightOfBasketCrane2", get("StackPlan/MAX_WEIGHT_OF_BASKET_CRANE2", "1750")), 1750),
                 QueueLimit = Number(get("Runtime/MaxNoOfProfilesToLoad", "20"), 20, 0, int.MaxValue),
                 layoutRules = new LayoutRules
                 {

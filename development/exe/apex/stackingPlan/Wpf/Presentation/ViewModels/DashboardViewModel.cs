@@ -3,6 +3,8 @@ namespace ApexStackPlan.Wpf.Presentation.ViewModels
     /// <summary>Bindable dashboard state; contains no controls, SQL or equipment operations.</summary>
     internal sealed class DashboardViewModel : ObservableObject
     {
+        public string VersionText => "Version " + typeof(DashboardViewModel).Assembly.GetName().Version.ToString(3);
+
         private string _clockLabelText = "";
         public string ClockLabelText
         {

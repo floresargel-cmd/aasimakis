@@ -59,7 +59,7 @@ namespace ApexStackPlan.Wpf
                 var defaultDrawing = window.Drawing;
                 var defaultViewport = window.BasketViewport;
                 var defaultBounds = new MatrixTransform(defaultDrawing.ViewTransform).TransformBounds(BasketHardwareDrawing.Outline.Bounds);
-                Check(defaultDrawing.FillPanel && !defaultDrawing.FillWidth && window.FillPanelButton.IsChecked == true && defaultViewport.ScrollableHeight < 1, "Default panel fit must show the complete basket without scrolling.");
+                Check(defaultDrawing.FillPanel && !defaultDrawing.FillWidth && defaultViewport.ScrollableHeight < 1, "Default panel fit must show the complete basket without scrolling.");
                 Check(defaultBounds.Top >= 0 && defaultBounds.Bottom <= defaultViewport.ViewportHeight && defaultBounds.Left >= 0 && defaultBounds.Right <= defaultViewport.ViewportWidth,
                     "Default fit clipped the basket frame.");
                 Check(defaultBounds.Width >= defaultViewport.ViewportWidth - 245 && Math.Abs(defaultDrawing.ViewTransform.M11 + defaultDrawing.ViewTransform.M22) > 0.01, "Panel fit did not use the available width and height.");
@@ -81,7 +81,6 @@ namespace ApexStackPlan.Wpf
                 profile.Quantity = profile.DrawnPieces = 1;
                 profile.CombNumber = 0;
                 defaultDrawing.FitToWidth();
-                window.FillWidthButton.IsChecked = true;
                 App.RenderContent((FrameworkElement)window.Content, 1800, 900, path + ".fill-width.png");
                 var drawing = window.Drawing;
                 var viewport = window.BasketViewport;
@@ -100,14 +99,12 @@ namespace ApexStackPlan.Wpf
                 App.RenderContent((FrameworkElement)window.Content, 1800, 900, path + ".scrolled.png");
                 Check(Math.Abs(viewport.VerticalOffset - offset) < 1, "Refreshing the same basket reset manual scrolling.");
                 drawing.FitAll();
-                window.FitAllButton.IsChecked = true;
                 App.RenderContent((FrameworkElement)window.Content, 1800, 900, path + ".fit-all.png");
                 Check(viewport.ScrollableHeight < 1 && viewport.VerticalOffset < 1 && drawing.ViewTransform.M11 < widthMatrix.M11, "Fit all did not restore the full basket overview.");
                 Check(Math.Abs(drawing.ViewTransform.M11 + drawing.ViewTransform.M22) < 0.000001, "Proportional overview stretched the profile.");
                 CheckAnnotations(drawing, new MatrixTransform(drawing.ViewTransform).TransformBounds(BasketHardwareDrawing.Outline.Bounds));
                 Check(ReferenceEquals(drawing.ProfileAt(drawing.ViewTransform.Transform(center)), profile), "Overview profile selection no longer matched geometry.");
                 drawing.FitToWidth();
-                window.FillWidthButton.IsChecked = true;
                 App.RenderContent((FrameworkElement)window.Content, 1050, 700, path + ".fill-compact.png");
                 Check(viewport.VerticalOffset >= viewport.ScrollableHeight - 1 && profile.DrawingBounds == original, "Resize/reset changed geometry or lost the loaded layers.");
             }

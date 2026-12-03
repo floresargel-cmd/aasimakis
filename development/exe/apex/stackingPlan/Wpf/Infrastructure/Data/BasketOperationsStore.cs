@@ -219,6 +219,27 @@ namespace ApexStackPlan.Wpf
                 return value;
             }
         }
+        internal async Task<List<ProductionOrder>> LoadReadyOrderReferencesAsync(int press)
+        {
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = Command(connection, null, "SELECT tid,LTRIM(RTRIM(soNum)),die FROM dbo.epicsProduction2 WHERE pressNum=@press AND status IN(0,1)"))
+                {
+                    Parameter(command, "@press", press);
+                    var result = new List<ProductionOrder>();
+                    using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync())
+                        {
+                            result.Add(new ProductionOrder { Id = Int(reader, 0), So = Convert.ToString(reader[1]), Die = Int(reader, 2), Press = press });
+                        }
+                    }
+                    return result;
+                }
+            }
+        }
+
         internal async Task<BasketOperationSnapshot> LoadAsync(BasketInventoryItem selected, int press, BasketSnapshot plan, IReadOnlyList<ProductionOrder> orders)
         {
             using (var connection = new SqlConnection(source))
@@ -259,7 +280,8 @@ namespace ApexStackPlan.Wpf
                 result.PendingFeedAvailable = pendingAvailable;
                 foreach (var group in plan.Profiles.Where(profile => profile.DrawnPieces > 0).GroupBy(profile => new { profile.So, profile.Die }))
                 {
-                    var expected = orders.FirstOrDefault(order => order.So == group.Key.So && order.Die == group.Key.Die);
+                    var candidates = orders.Where(order => order.So == group.Key.So && order.Die == group.Key.Die).ToArray();
+                    var expected = candidates.Length == 1 ? candidates[0] : null;
                     if (expected == null || expected.Id <= 0)
                     {
                         result.UnresolvedOrders++;
@@ -312,6 +334,7 @@ namespace ApexStackPlan.Wpf
             {
                 var roles = await user.RevalidateAsync(connection, transaction, CancellationToken.None);
                 OperatorSession.Require(roles, OperatorRole.Stacker);
+                await DestinationChangeStore.ValidateReadyAsync(connection, transaction, request);
                 string payload = null;
                 if (request.Complete)
                 {

@@ -21,7 +21,7 @@ namespace ApexStackPlan.Wpf
         {
             if (!Enabled)
             {
-                throw new InvalidDataException("WPF PLC communication is disabled in app.ini.");
+                throw new InvalidDataException("WPF PLC communication is disabled in App.config.");
             }
 
             if (string.IsNullOrWhiteSpace(Host) || Port < 1 || Port > 65535 || (Press != 1 && Press != 2) || Route == null || Route.Length > 20 || Route.Length % 2 != 0)

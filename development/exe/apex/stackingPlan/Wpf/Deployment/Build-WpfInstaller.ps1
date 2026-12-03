@@ -31,14 +31,14 @@ if (!$SkipAppBuild) {
 }
 $build = [IO.Path]::GetFullPath((Join-Path $source ('..\..\..\#builds\ApexStackPlan.Wpf\'+$Configuration)))
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $build 'ApexStackPlan.Wpf.exe')).FileVersion
-if ($version -ne '6.2.0.0') { throw 'Installer and application versions differ. Update the package version and product identity together.' }
+if ($version -ne '6.3.3.0') { throw 'Installer and application versions differ. Update the package version and product identity together.' }
 $output=Join-Path $source ('Installer\StackingPlanAppInstaller\'+$Configuration)
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $object=Join-Path $output 'ApexStackPlan.Wpf.wixobj'
 $msi=Join-Path $output 'ApexStackPlan.Wpf.msi'
-& (Join-Path $tools 'candle.exe') -nologo -arch x86 ('-dBuildDirectory='+$build) ('-dSourceDirectory='+$source) -out $object (Join-Path $source 'Installer\Wpf\Package.wxs')
+& (Join-Path $tools 'candle.exe') -nologo -arch x86 -ext (Join-Path $tools 'WixUtilExtension.dll') ('-dBuildDirectory='+$build) ('-dSourceDirectory='+$source) -out $object (Join-Path $source 'Installer\Wpf\Package.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
-& (Join-Path $tools 'light.exe') -nologo -ext (Join-Path $tools 'WixUIExtension.dll') -out $msi $object
+& (Join-Path $tools 'light.exe') -nologo -ext (Join-Path $tools 'WixUIExtension.dll') -ext (Join-Path $tools 'WixUtilExtension.dll') -out $msi $object
 if ($LASTEXITCODE -ne 0) { throw 'Installer linking or Windows Installer validation failed.' }
 & (Join-Path $PSScriptRoot 'Test-WpfInstaller.ps1') -PackagePath $msi
 $bootstrapper=Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\ClickOnce Bootstrapper'

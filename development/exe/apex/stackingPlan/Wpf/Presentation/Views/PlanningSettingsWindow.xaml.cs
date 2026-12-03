@@ -50,7 +50,7 @@ namespace ApexStackPlan.Wpf
                 Support.Text = values.MinimumSupport.ToString(CultureInfo.CurrentCulture);
                 Arc.Text = values.ArcAngle.ToString("0.##", CultureInfo.CurrentCulture);
                 Limit.Text = values.ProfileLimit.ToString(CultureInfo.CurrentCulture);
-                Status.Text = writable ? "Review shared settings and your profile limit, then save." : "Read-only · Sign in from the main dashboard to edit settings. Profile limit shows the app.ini default.";
+                Status.Text = writable ? "Review shared settings and your profile limit, then save." : "Read-only · Sign in from the main dashboard to edit settings. Profile limit shows the App.config default.";
                 Status.Foreground = System.Windows.Media.Brushes.SlateGray;
                 if (!original.Support.Exists || !original.Arc.Exists || PlanningSettingsStore.Effective(original, fallbackLimit, fallbackArc).Notice != null)
                 {

@@ -37,6 +37,7 @@ namespace ApexStackPlan.Wpf
         {
             get; set;
         }
+        public string Destination { get; set; } = "Unknown";
         public int LengthMm
         {
             get; set;
@@ -574,6 +575,10 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                 for (int i = 0; i < orders.Count; i++)
                 {
                     orders[i].DrawingColor = LegacyDrawingColors.OrderColor(i);
+                    string destination;
+                    orders[i].Destination = context.Destinations != null
+                        && context.Destinations.TryGetValue(DetackerRouting.ItemKey(orders[i].So), out destination)
+                        && !string.IsNullOrWhiteSpace(destination) ? destination : "Unknown";
                 }
 
                 var layers = context.Layers;

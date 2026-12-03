@@ -26,16 +26,16 @@ namespace ApexStackPlan.Wpf
         {
             string directory = Path.Combine(Path.GetTempPath(), "ApexAlertChecks-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
-            string ini = Path.Combine(directory, "app.ini");
+            string ini = Path.Combine(directory, "App.config");
             DateTime utc = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
             int sends = 0;
-            Action<bool> configure = enabled => File.WriteAllText(ini, "EnableErrorEmailNotification=" + enabled.ToString().ToLowerInvariant() + "\nErrorEmailIntervalMinutes=60\nSmtpHost=127.0.0.1\nSmtpFrom=sender@example.invalid\nSmtpTo=one@example.invalid, two@example.invalid\nSmtpSubjectPrefix=\"[StackPlan Error]\"\n");
+            Action<bool> configure = enabled => File.WriteAllText(ini, "<configuration><appSettings><add key=\"EnableErrorEmailNotification\" value=\"" + enabled.ToString().ToLowerInvariant() + "\"/><add key=\"ErrorEmailIntervalMinutes\" value=\"60\"/><add key=\"SmtpHost\" value=\"127.0.0.1\"/><add key=\"SmtpFrom\" value=\"sender@example.invalid\"/><add key=\"SmtpTo\" value=\"one@example.invalid, two@example.invalid\"/><add key=\"SmtpSubjectPrefix\" value=\"[StackPlan Error]\"/></appSettings></configuration>");
             Func<AlertEmailSettings, string, byte[], CancellationToken, Task> fake = (settings, body, image, token) => { sends++; return Task.CompletedTask; };
             try
             {
                 configure(true);
                 var settings = AlertEmailSettings.Load(ini);
-                Check(settings.IntervalMinutes == 60 && settings.Port == 25 && !settings.Ssl, "INI defaults");
+                Check(settings.IntervalMinutes == 60 && settings.Port == 25 && !settings.Ssl, "App.config defaults");
                 using (var message = settings.CreateMessage("fixture", null))
                 {
                     Check(message.To.Count == 2, "Existing comma-separated recipients");
@@ -178,7 +178,7 @@ namespace ApexStackPlan.Wpf
                     Check(banner.Visibility == Visibility.Collapsed, "Main banner clears on recovery");
                 }
                 main.Close();
-                File.WriteAllText(report, "PASS: existing root INI keys and recipients; error-only email; exact 60-minute global throttle across presses and restarts; failed-send throttling; disabled config; sanitized failure status; deduplication, acknowledgement, resolution/recurrence; current real basket capacity/reference alerts; preview isolation; spacing safety diagnostic; actual loopback SMTP delivery, PNG attachment, SMTP rejection and stalled-send cancellation; main-banner acknowledgement/recovery and alert-history rendering. No production database, PLC or configured email server accessed.");
+                File.WriteAllText(report, "PASS: App.config email keys and recipients; error-only email; exact 60-minute global throttle across presses and restarts; failed-send throttling; disabled config; sanitized failure status; deduplication, acknowledgement, resolution/recurrence; current real basket capacity/reference alerts; preview isolation; spacing safety diagnostic; actual loopback SMTP delivery, PNG attachment, SMTP rejection and stalled-send cancellation; main-banner acknowledgement/recovery and alert-history rendering. No production database, PLC or configured email server accessed.");
             }
             finally { Directory.Delete(directory, true); }
         }

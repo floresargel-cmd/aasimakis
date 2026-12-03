@@ -43,18 +43,19 @@ namespace ApexStackPlan.Wpf
             schedule.Start(time.AddSeconds(45), 120);
             Check(schedule.NextUtc == time.AddSeconds(165), "Schedule must resume from completed refresh/save, not an obsolete deadline.");
 
-            string filename = Path.GetTempFileName();
+            string filename = Path.Combine(Path.GetTempPath(), "ApexRefresh_" + Guid.NewGuid().ToString("N") + ".config");
             MainWindow window = null;
             try
             {
-                string prefix = "[Environment]\nUseLocalDb=true\n[Database.Main.Local]\nServer=fixture-not-connected\nDatabase=fixture\nIntegratedSecurity=true\n[StackPlan]\n";
-                File.WriteAllText(filename, prefix + "MainTimerSeconds=2\nDbCheckSeconds=120\n");
+                string prefix = "<configuration><appSettings><add key=\"Environment/UseLocalDb\" value=\"true\"/><add key=\"Database.Main.Local/Server\" value=\"fixture-not-connected\"/><add key=\"Database.Main.Local/Database\" value=\"fixture\"/>";
+                Action<string, string> configure = (header, refresh) => File.WriteAllText(filename, prefix + "<add key=\"StackPlan/MainTimerSeconds\" value=\"" + header + "\"/><add key=\"StackPlan/DbCheckSeconds\" value=\"" + refresh + "\"/></appSettings></configuration>");
+                configure("2", "120");
                 var settings = ProductionConnectionSettings.Load(filename);
                 Check(settings.RefreshSeconds == 120 && settings.DbCheckSeconds == 120 && settings.HeaderRefreshSeconds == 2, "Header interval must not become the production-refresh interval.");
-                File.WriteAllText(filename, prefix + "MainTimerSeconds=0\nDbCheckSeconds=-1\n");
+                configure("0", "-1");
                 var invalid = ProductionConnectionSettings.Load(filename);
                 Check(invalid.RefreshSeconds == 1 && invalid.HeaderRefreshSeconds == 60, "Legacy invalid timer defaults");
-                File.WriteAllText(filename, prefix + "MainTimerSeconds=2\nDbCheckSeconds=600\n");
+                configure("2", "600");
                 Check(ProductionConnectionSettings.Load(filename).RefreshSeconds == 600, "Configured refreshes longer than five minutes must not be silently shortened.");
 
                 // Exercise actual timer/header wiring without connecting any repository,

@@ -1,4 +1,5 @@
-; Configure a copy at %ProgramData%\APEX\StackingPlan\app.ini.
+; Legacy import template: fill in a copy, then run Import-WpfSettings.ps1
+; to convert it into ApexStackPlan.Wpf.exe.config.
 ; This template contains no site addresses, passwords or enabled equipment commands.
 
 ; Existing legacy email settings may be copied here, before any section.

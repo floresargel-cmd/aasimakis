@@ -220,6 +220,7 @@ namespace ApexStackPlan.Wpf.Infrastructure.Data
                             session.Commit();
                             phase = TransactionPhase.Committed;
                             scope.Complete();
+                            ApplicationLog.Info("Database transaction committed.");
                             return result;
                         }
                         catch (Exception error)
@@ -235,6 +236,7 @@ namespace ApexStackPlan.Wpf.Infrastructure.Data
 
                             if (!deadlock && (phase == TransactionPhase.Committing || !rolledBack))
                             {
+                                ApplicationLog.Error("Database transaction outcome unknown; automatic retry blocked.", error);
                                 throw new TransactionOutcomeUnknownException(error);
                             }
 
@@ -243,8 +245,16 @@ namespace ApexStackPlan.Wpf.Infrastructure.Data
                                 && SqlRetryPolicy.CanRetry(number.Value, phase, rolledBack);
                             if (!retry)
                             {
+                                if (!(error is OperationCanceledException))
+                                {
+                                    if (error is UnauthorizedAccessException || error is System.IO.InvalidDataException || error is EditConflictException)
+                                        ApplicationLog.Warning("Database operation rejected; transaction rolled back.", error);
+                                    else
+                                        ApplicationLog.Error("Database operation failed; attempt " + attempt + "; transaction rolled back.", error);
+                                }
                                 throw;
                             }
+                            ApplicationLog.Warning("Transient database error; attempt " + attempt + "; transaction rolled back; retrying.", error);
                         }
                     }
 

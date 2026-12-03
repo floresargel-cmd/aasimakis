@@ -96,6 +96,8 @@ namespace ApexStackPlan.Wpf
         }
         private void Log(OperatorAlert alert)
         {
+            string level = !alert.Active || alert.Acknowledged ? "INFO" : alert.Severity == "Error" ? "ERROR" : alert.Severity == "Warning" ? "WARN" : "INFO";
+            ApplicationLog.Write(level, alert.Details);
             try
             {
                 Directory.CreateDirectory(directory);
@@ -146,12 +148,12 @@ namespace ApexStackPlan.Wpf
                     settings = AlertEmailSettings.Load(filename);
                     if (!settings.Enabled)
                     {
-                        alert.Email = "Disabled in app.ini";
+                        alert.Email = "Disabled in App.config";
                         return;
                     }
                     settings.Validate();
                 }
-                catch { alert.Email = "Not sent · Check email settings in app.ini"; return; }
+                catch { alert.Email = "Not sent · Check email settings in App.config"; return; }
                 try
                 {
                     if (!ClaimInterval(settings.IntervalMinutes))

@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using ApexStackPlan.Wpf.Application;
+using ApexStackPlan.Wpf.Infrastructure.Data;
 using ApexStackPlan.Wpf.Presentation.ViewModels;
 using Microsoft.Win32;
 
@@ -19,6 +20,78 @@ namespace ApexStackPlan.Wpf
         private readonly LiveRefreshSchedule refreshSchedule = new LiveRefreshSchedule();
         private readonly DispatcherTimer productionTimer = new DispatcherTimer();
         private BackgroundProductionWorker productionWorker;
+        private DestinationChangeStatus _destinationHold;
+        private string _destinationPromptKey = "";
+        private bool _checkingDestinationEvidence;
+        private DateTime _nextDestinationEvidenceCheck;
+
+        private async Task CheckHeldBasketAsync()
+        {
+            if (_checkingDestinationEvidence || _destinationHold?.RequiredBasketNumber <= 0 || _destinationHold == null
+                || liveSession == null || liveSettings == null || operatorUser == null || refreshing || savingEdits || previewBusy
+                || DateTime.UtcNow < _nextDestinationEvidenceCheck)
+            {
+                return;
+            }
+            var session = liveSession;
+            var settings = liveSettings;
+            var user = operatorUser;
+            int press = SelectedPress;
+            _checkingDestinationEvidence = true;
+            _nextDestinationEvidenceCheck = DateTime.UtcNow.AddSeconds(2);
+            try
+            {
+                bool evidence = await new DestinationChangeStore(settings.ConnectionString, settings.TemperConnectionString, user)
+                    .HasReleaseEvidenceAsync(press, session.Token);
+                if (evidence && liveSession == session && liveSettings == settings && operatorUser == user && SelectedPress == press)
+                {
+                    // Normal refresh preserves typed edits. The transactional gate revalidates all evidence.
+                    await RefreshLiveAsync(false, false);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch { /* Retain the hold when inventory/receipt evidence is unavailable. */ }
+            finally { _checkingDestinationEvidence = false; }
+        }
+
+        private async Task<DestinationChangeStatus> CheckDestinationAsync(ProductionConnectionSettings settings, OperatorSession user,
+            int press, LiveProductionData data, CancellationToken token, bool prompt)
+        {
+            DestinationChangeStatus status;
+            try
+            {
+                status = await new DestinationChangeStore(settings.ConnectionString, settings.TemperConnectionString, user).EvaluateAsync(press, data, token);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error)
+            {
+                status = new DestinationChangeStatus
+                {
+                    Blocked = true,
+                    Message = error is System.IO.InvalidDataException || error is EditConflictException
+                    ? error.Message : "Destination interlock unavailable. Publishing is blocked until physical basket replacement can be verified."
+                };
+            }
+            if (liveSettings == settings && SelectedPress == press && operatorUser == user && !token.IsCancellationRequested)
+            {
+                _destinationHold = status;
+                equipmentWindow?.ObserveDestinationStatus(status);
+                if (status.Blocked && prompt)
+                {
+                    equipmentWindow?.HoldForDestination(status.Message);
+                }
+                DestinationHoldText.Text = status.Message;
+                DestinationHoldBanner.Visibility = status.Blocked ? Visibility.Visible : Visibility.Collapsed;
+                if (status.Blocked && prompt && status.PromptKey.Length > 0 && _destinationPromptKey != press + "/" + status.PromptKey)
+                {
+                    _destinationPromptKey = press + "/" + status.PromptKey;
+                    MessageBox.Show(this, status.Message + "\n\nChange the physical basket. No Ready confirmation is required. WPF detects the replacement automatically and continues previously active automatic production.",
+                        "Destination change - change basket", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            return status;
+        }
+
         private readonly DispatcherTimer clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private CancellationTokenSource liveSession;
         private LiveProductionRepository liveRepository;
@@ -84,6 +157,7 @@ namespace ApexStackPlan.Wpf
                     return;
                 }
 
+                ApplicationLog.Error("Operator database operation failed; Press " + press + ".", error);
                 service?.Report("operator/" + key, "Error", press, key + " database operation failed or could not be confirmed. Refresh and inspect saved values before retrying.");
             };
             source.DatabaseRecovered += () => service?.Resolve("operator/" + key, press);
@@ -114,7 +188,7 @@ namespace ApexStackPlan.Wpf
             Drawing.ViewReset += (sender, args) => { scrollToBasketLayers = true; };
             _viewModel.OperatorLabelText = "User · Not signed in";
             UpdateRefreshClock();
-            clockTimer.Tick += (sender, args) => UpdateRefreshClock();
+            clockTimer.Tick += async (sender, args) => { UpdateRefreshClock(); await CheckHeldBasketAsync(); };
             clockTimer.Start();
             PreviewKeyDown += async (sender, args) => { var action = OperatorShortcuts.Resolve(args); if (action != OperatorAction.None) { args.Handled = true; if (!args.IsRepeat) { await ExecuteOperatorAction(action); } } };
             Drawing.ProfileSelected += profile => _viewModel.DetailsText = string.Format("SO {0} · Die {1} · Layer {2} · {3} {4}", profile.So, profile.Die, profile.Layer, profile.IsRecorded ? "Recorded pieces" : Drawing.Basket?.IsPlanned == true ? "Planned pieces" : "Drawn profiles", profile.Quantity)
@@ -190,21 +264,6 @@ namespace ApexStackPlan.Wpf
             ClearLiveViews();
             SetPlan(PlanSnapshot.Sample(), "WPF preview");
             _viewModel.ViewHintText = "Sample data · Wheel to zoom · Shift+wheel to scroll · Middle-drag to pan · Click a profile for details";
-        }
-        private void FitBasket(object sender, RoutedEventArgs e)
-        {
-            Drawing.FitAll();
-            BasketViewport.ScrollToTop();
-        }
-        private void FillBasketPanel(object sender, RoutedEventArgs e)
-        {
-            Drawing.FitPanel();
-            BasketViewport.ScrollToTop();
-        }
-        private void FillBasketWidth(object sender, RoutedEventArgs e)
-        {
-            Drawing.FitToWidth();
-            BasketViewport.ScrollToBottom();
         }
         private void ScrollBasket(object sender, ScrollChangedEventArgs e)
         {
@@ -368,10 +427,11 @@ namespace ApexStackPlan.Wpf
                     ClearLiveViews();
                     SetPlan(new PlanSnapshot { Baskets = new List<BasketSnapshot>() }, "Production settings unavailable");
                     _viewModel.ModeLabelText = "OFFLINE";
-                    _viewModel.ConnectionStatusText = "app.ini was not found. Use Connect live to select the production settings.";
+                    ApplicationLog.Warning("Application configuration was not found; starting offline.");
+                    _viewModel.ConnectionStatusText = "App.config was not found. Use Connect live to select the production settings.";
                     return;
                 }
-                var dialog = new OpenFileDialog { Filter = "Application settings (app.ini)|app.ini|INI settings (*.ini)|*.ini", CheckFileExists = true };
+                var dialog = new OpenFileDialog { Filter = "Application configuration (*.config)|*.config|Legacy INI settings (*.ini)|*.ini", CheckFileExists = true };
                 if (dialog.ShowDialog(this) != true)
                 {
                     return;
@@ -381,6 +441,8 @@ namespace ApexStackPlan.Wpf
             }
             try
             {
+                ApplicationLog.Configure(filename);
+                ApplicationLog.Info("Loading production connection settings.");
                 liveSettings = ProductionConnectionSettings.Load(filename);
                 UseOperatorAlerts(new OperatorAlertService(filename, () => ApplicationScreenshotCapture.Capture((FrameworkElement)Content)));
                 operatorUser = null;
@@ -419,7 +481,7 @@ namespace ApexStackPlan.Wpf
                     _viewModel.DetailsText = "Automatic sign-in was unavailable. Use Sign in to select an application account.";
                 }
             }
-            catch (Exception) { StopLive(); _viewModel.ModeLabelText = "OFFLINE"; _viewModel.ConnectionStatusText = "Could not read production settings. Check the selected app.ini file."; }
+            catch (Exception error) { ApplicationLog.Error("Production connection setup failed.", error); StopLive(); _viewModel.ModeLabelText = "OFFLINE"; _viewModel.ConnectionStatusText = "Could not read production settings. Check the selected App.config file."; }
         }
 
         private async Task<bool> SignInAutomaticallyAsync()
@@ -445,11 +507,13 @@ namespace ApexStackPlan.Wpf
 
                 operatorUser = user;
                 settings.BindOperator(user.Id);
+                ApplicationLog.Info("Startup operator signed in; account ID " + user.Id + ".");
                 return true;
             }
             catch (OperationCanceledException) { return false; }
-            catch (Exception)
+            catch (Exception error)
             {
+                ApplicationLog.Warning("Automatic operator sign-in unavailable.", error);
                 if (liveSession != context || liveSettings != settings)
                 {
                     return false;
@@ -566,6 +630,15 @@ namespace ApexStackPlan.Wpf
                     return;
                 }
 
+                if (operatorUser != null && !result.HasPreviewEdits)
+                {
+                    await CheckDestinationAsync(liveSettings, operatorUser, press, result, session.Token, true);
+                    if (liveSession != session || session.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                }
+                ApplicationLog.Info("Production refresh completed; Press " + press + "; scheduled orders " + result.Orders.Count + ".");
                 DisplayLiveResult(result, liveSettings.EnvironmentLabel + " · Press " + press, liveSettings.RefreshSeconds);
                 alerts?.Resolve("database", press);
                 if (!result.HasPreviewEdits)
@@ -593,6 +666,7 @@ namespace ApexStackPlan.Wpf
                 string reason = sql == null ? "data could not be loaded" : "database error " + sql.Number;
                 _viewModel.ConnectionStatusText = (saveNeedsRefresh ? "Edits saved · Awaiting refresh" : lastRefresh.HasValue ? "STALE · Last update " + lastRefresh.Value.ToString("HH:mm:ss") : "Not connected") + " · " + reason + " · Retrying automatically";
                 ConnectionStatus.Foreground = System.Windows.Media.Brushes.DarkRed;
+                ApplicationLog.Error("Production refresh failed; Press " + press + ".", error);
                 alerts?.Report("database", "Error", press, "Production refresh failed · " + reason + ". Displayed data may be stale; retrying automatically.");
             }
             finally
@@ -641,6 +715,9 @@ namespace ApexStackPlan.Wpf
             previewEdits = new PreviewEdits();
             saveNeedsRefresh = false;
             displayedLive = null;
+            _destinationHold = null;
+            _destinationPromptKey = "";
+            DestinationHoldBanner.Visibility = Visibility.Collapsed;
             FutureViewButton.IsEnabled = false;
             RecordedViewButton.IsEnabled = false;
             FutureViewButton.IsChecked = true;
@@ -700,40 +777,40 @@ namespace ApexStackPlan.Wpf
         private void UpdateEditorActions()
         {
             ovenWindow?.UpdatePermissions();
-            if (EditProfileButton == null)
+            if (EditProfileMenuItem == null)
             {
                 return;
             }
 
             bool ready = displayedLive?.PreviewContext != null && liveRepository != null && !refreshing && !previewBusy && !savingEdits && !saveNeedsRefresh && !operatorActionBusy;
-            EditProfileButton.IsEnabled = ready && ProductionQueue.SelectedItem is ProductionOrder && (operatorUser == null || operatorUser.Has(OperatorRole.Office));
-            ResetPreviewButton.IsEnabled = ready && (previewEdits.Any || DetailDrafts().Any(draft => draft.IsDirty));
-            SaveEditsButton.IsEnabled = ready && liveSession != null && previewEdits.Any && operatorUser?.Has(OperatorRole.Office) == true;
+            EditProfileMenuItem.IsEnabled = ready && ProductionQueue.SelectedItem is ProductionOrder && (operatorUser == null || operatorUser.Has(OperatorRole.Office));
+            ResetPreviewMenuItem.IsEnabled = ready && (previewEdits.Any || DetailDrafts().Any(draft => draft.IsDirty));
+            SaveEditsMenuItem.IsEnabled = ready && liveSession != null && previewEdits.Any && operatorUser?.Has(OperatorRole.Office) == true;
             bool unappliedProfiles = DetailDrafts().Any(draft => draft.ProfileDirty);
-            EditProfileButton.IsEnabled &= !unappliedProfiles;
-            SaveEditsButton.IsEnabled &= !unappliedProfiles;
+            EditProfileMenuItem.IsEnabled &= !unappliedProfiles;
+            SaveEditsMenuItem.IsEnabled &= !unappliedProfiles;
             OperatorSignInButton.IsEnabled = liveSession != null && !refreshing && !previewBusy && !savingEdits && !automaticLoginBusy;
             Press1Button.IsEnabled = Press2Button.IsEnabled = !automaticLoginBusy;
             OperatorSignInButton.Content = operatorUser == null ? "Sign in" : "Sign out";
-            ManageQueueButton.IsEnabled = ready && liveSession != null && operatorUser != null;
-            ManageQueueButton.IsEnabled &= !DetailDrafts().Any(draft => draft.IsDirty);
+            ManageQueueMenuItem.IsEnabled = ready && liveSession != null && operatorUser != null;
+            ManageQueueMenuItem.IsEnabled &= !DetailDrafts().Any(draft => draft.IsDirty);
             bool actionsReady = ready && liveSession != null && operatorUser != null && !previewEdits.Any && !DetailDrafts().Any(draft => draft.IsDirty);
             OperatorActionsMenu.IsEnabled = actionsReady;
             var selected = (ProductionQueue.SelectedItem as ProductionOrder)?.QueueSource;
             MoveEarlierItem.IsEnabled = MoveLaterItem.IsEnabled = selected?.Status == 0;
             MarkNextItem.IsEnabled = selected?.Status == 0 && selected.InBaskets == 0;
             DeleteOrderItem.IsEnabled = ProductionQueueStore.CanDelete(selected);
-            BasketOperationsButton.IsEnabled = ready && liveSession != null && operatorUser?.Has(OperatorRole.Stacker) == true && Drawing.Basket != null
+            BasketOperationsMenuItem.IsEnabled = ready && liveSession != null && operatorUser?.Has(OperatorRole.Stacker) == true && (Drawing.Basket != null || _destinationHold?.RequiredBasketNumber > 0)
                 && !previewEdits.Any && !DetailDrafts().Any(draft => draft.IsDirty);
-            BasketOperationsButton.ToolTip = "Sign in with Stacker permission and save or reset pending edits to manage the physical basket.";
+            BasketOperationsMenuItem.ToolTip = "Sign in with Stacker permission and save or reset pending edits to manage the physical basket.";
             _viewModel.OperatorLabelText = operatorUser == null ? "User · Not signed in" : "User · " + operatorUser.Name;
             foreach (var draft in DetailDrafts())
             {
                 draft.SetPermissions(operatorUser, ready, liveSession != null);
             }
 
-            SaveEditsButton.ToolTip = "Save all pending profile settings and placement flags to the connected production database.";
-            EditProfileButton.ToolTip = ready ? "Select a production card or profile, then edit its preview."
+            SaveEditsMenuItem.ToolTip = "Save all pending profile settings and placement flags to the connected production database.";
+            EditProfileMenuItem.ToolTip = ready ? "Select a production card or profile, then edit its preview."
                 : "Connect live to edit a calculated production preview.";
         }
 
@@ -1297,7 +1374,7 @@ namespace ApexStackPlan.Wpf
 
         private async void OpenBasketOperations(object sender, RoutedEventArgs e)
         {
-            if (liveSession == null || liveSettings == null || operatorUser?.Has(OperatorRole.Stacker) != true || displayedLive == null || Drawing.Basket == null || refreshing || previewBusy || savingEdits || saveNeedsRefresh)
+            if (liveSession == null || liveSettings == null || operatorUser?.Has(OperatorRole.Stacker) != true || displayedLive == null || (Drawing.Basket == null && !(_destinationHold?.RequiredBasketNumber > 0)) || refreshing || previewBusy || savingEdits || saveNeedsRefresh)
             {
                 return;
             }
@@ -1311,7 +1388,9 @@ namespace ApexStackPlan.Wpf
             try
             {
                 var store = new BasketOperationsStore(liveSettings.ConnectionString, liveSettings.TemperConnectionString, operatorUser);
-                var dialog = new BasketOperationsWindow(store, Drawing.Basket, displayedLive.Orders, liveSettings.LayoutForPress(SelectedPress), SelectedPress) { Owner = this };
+                var readyPlan = DestinationChangeStore.ReadyPlan(displayedLive, _destinationHold, Drawing.Basket);
+                var readyOrders = _destinationHold?.RequiredBasketNumber > 0 ? await store.LoadReadyOrderReferencesAsync(SelectedPress) : displayedLive.Orders;
+                var dialog = new BasketOperationsWindow(store, readyPlan, readyOrders, liveSettings.LayoutForPress(SelectedPress), SelectedPress) { Owner = this };
                 AttachDatabaseAlerts(dialog, "Basket operations", SelectedPress);
                 dialog.ShowDialog();
                 if (dialog.Changed)
@@ -1668,7 +1747,7 @@ namespace ApexStackPlan.Wpf
             var equipmentLease = new EquipmentCommandLease(sourceSettings.ConnectionString, sourceSettings.Plc.Host + ":" + sourceSettings.Plc.Port);
             try
             {
-                var reviewed = displayedLive.Future.Plan.Baskets.Take(2).ToArray();
+                var reviewed = DestinationChangeStore.PublishableBaskets(displayedLive);
                 var repository = new LiveProductionRepository(sourceSettings);
                 var loads = new SemaphoreSlim(1);
                 Action checkContext = () =>
@@ -1705,12 +1784,27 @@ namespace ApexStackPlan.Wpf
                     checkContext();
                     await equipmentLease.CheckAsync();
                 };
+                Func<Task> authorizePublishing = async () =>
+                {
+                    await authorize();
+                    var data = await loadData(sourceToken);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, sourceToken, false);
+                    if (hold.Blocked)
+                    {
+                        throw new DestinationChangeBlockedException(hold.Message);
+                    }
+                };
                 Func<Task> verifyPlan = async () =>
                 {
                     var current = await loadData(CancellationToken.None);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, current, sourceToken, false);
+                    if (hold.Blocked)
+                    {
+                        throw new DestinationChangeBlockedException(hold.Message);
+                    }
                     for (int i = 0; i < 2; i++)
                     {
-                        if (!StackerPlcSession.Encode(reviewed.ElementAtOrDefault(i)).SequenceEqual(StackerPlcSession.Encode(current.Future.Plan.Baskets.ElementAtOrDefault(i))))
+                        if (!StackerPlcSession.Encode(reviewed.ElementAtOrDefault(i)).SequenceEqual(StackerPlcSession.Encode(DestinationChangeStore.PublishableBaskets(current).ElementAtOrDefault(i))))
                         {
                             throw new System.IO.InvalidDataException("The calculated equipment plan changed. Close equipment, refresh production, and review the updated plan before sending.");
                         }
@@ -1726,20 +1820,27 @@ namespace ApexStackPlan.Wpf
                         throw new System.IO.InvalidDataException("Local preview plans cannot be published.");
                     }
 
-                    return StackerCommandPlan.Capture(sourcePress, data.RefreshedAt.ToUniversalTime(), data.Future.Plan.Baskets.Take(2).ToArray());
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, token, false);
+                    if (hold.Blocked)
+                    {
+                        throw new DestinationChangeBlockedException(hold.Message);
+                    }
+                    return StackerCommandPlan.Capture(sourcePress, data.RefreshedAt.ToUniversalTime(), DestinationChangeStore.PublishableBaskets(data));
                 };
                 StackerEquipmentWindow equipment = null;
                 Func<StackerFeedback, Task> basketOperation = async feedback =>
                 {
                     await authorize();
                     var data = await loadData(CancellationToken.None);
-                    if (data.Future.Plan.Baskets.Count == 0)
+                    var store = new BasketOperationsStore(sourceSettings.ConnectionString, sourceSettings.TemperConnectionString, sourceUser);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, sourceToken, false);
+                    var readyPlan = DestinationChangeStore.ReadyPlan(data, hold, data.Future.Plan.Baskets.FirstOrDefault());
+                    if (readyPlan == null)
                     {
                         throw new System.IO.InvalidDataException("No current basket plan is available.");
                     }
-
-                    var store = new BasketOperationsStore(sourceSettings.ConnectionString, sourceSettings.TemperConnectionString, sourceUser);
-                    var dialog = new BasketOperationsWindow(store, data.Future.Plan.Baskets[0], data.Orders, sourceSettings.LayoutForPress(sourcePress), sourcePress, feedback) { Owner = equipment };
+                    var readyOrders = hold.RequiredBasketNumber > 0 ? await store.LoadReadyOrderReferencesAsync(sourcePress) : data.Orders;
+                    var dialog = new BasketOperationsWindow(store, readyPlan, readyOrders, sourceSettings.LayoutForPress(sourcePress), sourcePress, feedback) { Owner = equipment };
                     AttachDatabaseAlerts(dialog, "Basket operations", sourcePress);
                     dialog.ShowDialog();
                     if (dialog.Changed)
@@ -1747,7 +1848,7 @@ namespace ApexStackPlan.Wpf
                         await RefreshLiveAsync(true);
                     }
                 };
-                equipment = new StackerEquipmentWindow(sourceSettings.Plc, reviewed, sourceUser?.Has(OperatorRole.Stacker) == true ? authorize : null,
+                equipment = new StackerEquipmentWindow(sourceSettings.Plc, reviewed, sourceUser?.Has(OperatorRole.Stacker) == true ? authorizePublishing : null,
                     verifyPlan, sourceUser?.Has(OperatorRole.Stacker) == true ? basketOperation : null, loadPlan, equipmentLease.AcquireAsync, equipmentLease.Dispose, sourceSettings.RefreshSeconds)
                 {
                     Owner = this
@@ -1765,6 +1866,7 @@ namespace ApexStackPlan.Wpf
 
         private void StopLive()
         {
+            if (liveSession != null) { ApplicationLog.Info("Production connection stopped."); }
             alertsWindow?.Close();
             alerts?.Dispose();
             alerts = null;
@@ -1797,6 +1899,7 @@ namespace ApexStackPlan.Wpf
 
         private void StopBackgroundProcessing()
         {
+            if (productionWorker != null) { ApplicationLog.Info("Background production processing stopped."); }
             productionTimer.Stop();
             productionWorker?.Dispose();
             productionWorker = null;
@@ -1813,6 +1916,7 @@ namespace ApexStackPlan.Wpf
             productionWorker = new BackgroundProductionWorker(_services.CreateBackgroundProcessor(liveSettings, operatorUser), SelectedPress, liveSession.Token);
             productionTimer.Interval = TimeSpan.FromSeconds(liveSettings.DbCheckSeconds);
             productionTimer.Start();
+            ApplicationLog.Info("Background production processing started; Press " + SelectedPress + ".");
             _viewModel.BackgroundStatusText = "Background production · Active · Press " + SelectedPress;
         }
         private async Task ProcessBackgroundAsync()
@@ -1842,6 +1946,7 @@ namespace ApexStackPlan.Wpf
                     _viewModel.BackgroundStatusText += " · Synchronized " + result.Synchronized + " counters/defaults";
                 }
 
+                if (result.Activated + result.Reordered + result.Synchronized > 0) { ApplicationLog.Info(_viewModel.BackgroundStatusText); }
                 BackgroundStatus.ToolTip = _viewModel.BackgroundStatusText;
                 if (worker.NeedsRefresh && !refreshing && !savingEdits && !previewBusy)
                 {
@@ -1873,6 +1978,7 @@ namespace ApexStackPlan.Wpf
                 productionTimer.Interval = TimeSpan.FromSeconds(Math.Max(5, liveSettings.DbCheckSeconds));
                 _viewModel.BackgroundStatusText = "Background production · Could not confirm processing; retrying" + (error is SqlException ? " · SQL error " + ((SqlException)error).Number : "");
                 BackgroundStatus.ToolTip = _viewModel.BackgroundStatusText;
+                ApplicationLog.Error("Background production processing failed; Press " + SelectedPress + ".", error);
                 alerts?.Report("processing", "Error", SelectedPress, _viewModel.BackgroundStatusText);
             }
         }

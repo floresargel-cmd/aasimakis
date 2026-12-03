@@ -1,35 +1,49 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string]$SettingsSource,
-    [string]$DestinationDirectory = (Join-Path $env:ProgramData 'APEX\StackingPlan'),
+    [string]$DestinationDirectory = (Split-Path $PSScriptRoot -Parent),
     [ValidateRange(1,2)][int]$Press,
     [switch]$ReplaceExisting
 )
 $ErrorActionPreference = 'Stop'
 $sourcePath = (Resolve-Path -LiteralPath $SettingsSource).Path
-$destinationPath = [IO.Path]::GetFullPath((Join-Path $DestinationDirectory 'app.ini'))
+$destinationPath = [IO.Path]::GetFullPath((Join-Path $DestinationDirectory 'ApexStackPlan.Wpf.exe.config'))
 if ($sourcePath -eq $destinationPath) { throw 'Choose a separate source file; the installed settings are not an import source.' }
 if ((Test-Path -LiteralPath $destinationPath) -and !$ReplaceExisting) { throw 'Settings already exist. Review them or use -ReplaceExisting to retain a backup and replace them.' }
-$lines = [IO.File]::ReadAllLines($sourcePath)
-$section = ''; $values = @{}; $output = [Collections.Generic.List[string]]::new(); $foundPlc = $false
-foreach ($line in $lines) {
-    $trimmed = $line.Trim()
-    if ($trimmed -match '^\[([^\]]+)\]$') {
-        $section = $Matches[1]; $output.Add($line)
-        if ($section -ieq 'Wpf.Plc') { $foundPlc = $true; $output.Add('Enabled=false') }
-        continue
+$values = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+if ($sourcePath.EndsWith('.ini',[StringComparison]::OrdinalIgnoreCase)) {
+    $section = ''
+    foreach ($line in [IO.File]::ReadAllLines($sourcePath)) {
+        $trimmed = $line.Trim()
+        if (!$trimmed -or $trimmed.StartsWith(';') -or $trimmed.StartsWith('#')) { continue }
+        if ($trimmed -match '^\[([^\]]+)\]$') { $section=$Matches[1]; continue }
+        if ($trimmed -match '^([^=]+)=(.*)$') {
+            $key=$Matches[1].Trim(); $value=$Matches[2].Trim()
+            if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) { $value=$value.Substring(1,$value.Length-2) }
+            $value=[regex]::Replace($value, '\\([\\"nrt])', [Text.RegularExpressions.MatchEvaluator]{ param($match)
+                switch -CaseSensitive ($match.Groups[1].Value) { 'n' { "`n" }; 'r' { "`r" }; 't' { "`t" }; default { $match.Groups[1].Value } }
+            })
+            $name=if ($section) { $section+'/'+$key } else { $key }
+            $values[$name]=$value
+        }
     }
-    if ($trimmed -match '^([^;#=]+)=(.*)$') {
-        $key = $Matches[1].Trim(); $value = $Matches[2].Trim().Trim('"'); $values[($section+'/'+$key)] = $value
-        if ($section -ieq 'Wpf.Plc' -and $key -ieq 'Enabled') { continue }
-        if ($PSBoundParameters.ContainsKey('Press') -and (($section -ieq 'Runtime' -and $key -ieq 'GlobalPressNumber') -or ($section -ieq 'Wpf.Plc' -and $key -ieq 'Press'))) { continue }
-    }
-    $output.Add($line)
+} else {
+    [xml]$sourceConfig=[IO.File]::ReadAllText($sourcePath)
+    foreach ($entry in $sourceConfig.configuration.appSettings.add) { $values[$entry.key]=$entry.value }
 }
 $profile = if ($values['Environment/UseLocalDb'] -in @('true','1')) { 'Database.Main.Local/' } else { 'Database.Main.Remote/' }
 if ([string]::IsNullOrWhiteSpace($values[$profile+'Server']) -or [string]::IsNullOrWhiteSpace($values[$profile+'Database'])) { throw 'The selected main database profile needs a server and database. No settings were written.' }
-if (!$foundPlc) { $output.Add(''); $output.Add('[Wpf.Plc]'); $output.Add('Enabled=false') }
-if ($PSBoundParameters.ContainsKey('Press')) { $output.Add(''); $output.Add('[Runtime]'); $output.Add('GlobalPressNumber='+$Press); $output.Add('[Wpf.Plc]'); $output.Add('Press='+$Press) }
+$values['Wpf.Plc/Enabled']='false'
+if ($PSBoundParameters.ContainsKey('Press')) { $values['Runtime/GlobalPressNumber']=$Press.ToString(); $values['Wpf.Plc/Press']=$Press.ToString() }
+# Keep runtime/binding configuration while replacing application settings.
+[xml]$configuration=if (Test-Path -LiteralPath $destinationPath) { [IO.File]::ReadAllText($destinationPath) } else { '<configuration><startup useLegacyV2RuntimeActivationPolicy="false"><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8" /></startup></configuration>' }
+$appSettings=$configuration.configuration.SelectSingleNode('appSettings')
+if ($appSettings) { $configuration.configuration.RemoveChild($appSettings) | Out-Null }
+$appSettings=$configuration.CreateElement('appSettings')
+$configuration.configuration.PrependChild($appSettings) | Out-Null
+foreach ($key in ($values.Keys | Sort-Object)) {
+    $entry=$configuration.CreateElement('add'); $entry.SetAttribute('key',$key); $entry.SetAttribute('value',$values[$key]); $appSettings.AppendChild($entry) | Out-Null
+}
 if (!$PSCmdlet.ShouldProcess($destinationPath, 'Import workstation settings with PLC disabled; preserve any existing file as a backup')) { return }
 $folder = Split-Path $destinationPath -Parent
 [IO.Directory]::CreateDirectory($folder) | Out-Null
@@ -44,7 +58,7 @@ if ($folder -ieq [IO.Path]::GetFullPath((Join-Path $env:ProgramData 'APEX\Stacki
 $temporary = Join-Path $folder ('settings-'+[guid]::NewGuid().ToString('N')+'.tmp')
 $backup = $null
 try {
-    [IO.File]::WriteAllLines($temporary, $output, [Text.UTF8Encoding]::new($false))
+    $configuration.Save($temporary)
     if (Test-Path -LiteralPath $destinationPath) {
         if (!$ReplaceExisting) { throw 'Settings appeared during import. No settings were replaced.' }
         $backup = $destinationPath+'.'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N')+'.bak'

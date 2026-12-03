@@ -7,11 +7,7 @@ $exe = Join-Path $ApplicationDirectory 'ApexStackPlan.Wpf.exe'
 if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath ($exe+'.config'))) { throw 'The WPF executable or .NET configuration is missing.' }
 $release = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -Name Release -ErrorAction SilentlyContinue).Release
 if ($release -lt 528040) { throw 'Install .NET Framework 4.8 or later before running WPF.' }
-if (!$SettingsPath) {
-    foreach ($candidate in @((Join-Path $env:LOCALAPPDATA 'ApexStackPlan.Wpf\app.ini'),(Join-Path $env:ProgramData 'APEX\StackingPlan\app.ini'),(Join-Path $ApplicationDirectory 'app.ini'))) {
-        if (Test-Path -LiteralPath $candidate) { $SettingsPath=$candidate; break }
-    }
-}
+if (!$SettingsPath) { $SettingsPath=$exe+'.config' }
 [IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($ReportDirectory)) | Out-Null
 function Invoke-Verification([string[]]$Arguments, [string]$Report) {
     # Paths are quoted explicitly for Windows PowerShell's Start-Process argument join.
