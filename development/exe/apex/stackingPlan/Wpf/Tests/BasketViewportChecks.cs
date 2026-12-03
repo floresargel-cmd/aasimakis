@@ -138,6 +138,79 @@ namespace ApexStackPlan.Wpf
                 Check(viewport.VerticalOffset >= viewport.ScrollableHeight - 1 && profile.DrawingBounds == original, "Resize/reset changed geometry or lost the loaded layers.");
             }
             finally { window.Close(); }
+            VerifyPressDisplays(path);
+        }
+        private static void VerifyPressDisplays(string path)
+        {
+            var basket = new BasketSnapshot
+            {
+                Number = 56,
+                IsPlanned = true,
+                WeightAvailable = true,
+                LayoutRules = new LayoutRules(),
+                Profiles = new List<ProfileSnapshot>(),
+                LayoutLayers = new List<LayerPlacement>()
+            };
+            for (int layer = 1; layer <= 6; layer++)
+            {
+                double bottom = 130 + (layer - 1) * 80;
+                var shapes = new GeometryGroup();
+                for (int column = 0; column < 23; column++)
+                {
+                    shapes.Children.Add(new RectangleGeometry(new Rect(-560 + column * 48, bottom, 42, 45)));
+                }
+                shapes.Freeze();
+                basket.Profiles.Add(new ProfileSnapshot
+                {
+                    So = "press-display-fixture", Die = 3273, Layer = layer, CombNumber = layer * 2 - 1,
+                    Quantity = 23, DrawnPieces = 23, UnitWeightKg = 9.05,
+                    Color = "#0099DD", IsProfileOutline = true, Outline = shapes
+                });
+                basket.LayoutLayers.Add(new LayerPlacement { Layer = layer, BaseHeight = bottom - 19.2, ProfileWeightKg = 208.15 });
+            }
+            var plan = new PlanSnapshot { SchemaVersion = 1, CapturedAt = "Press display fixture", Baskets = new List<BasketSnapshot> { basket } };
+            plan.Validate();
+            var window = new MainWindow();
+            window.SetPlan(plan, "Press display fixture");
+            try
+            {
+                Check(window.WindowState == WindowState.Maximized, "The operator window must open within the screen's maximized work area.");
+                // Native screen sizes, followed by content areas allowing 72 pixels
+                // for the Windows taskbar and title bar on each press.
+                foreach (var size in new[] { new Size(1360, 768), new Size(1152, 864), new Size(1360, 696), new Size(1152, 792) })
+                {
+                    App.RenderContent((FrameworkElement)window.Content, (int)size.Width, (int)size.Height,
+                        path + ".press-" + size.Width + "x" + size.Height + ".png");
+                    var drawing = window.Drawing;
+                    var viewport = window.BasketViewport;
+                    var matrix = drawing.ViewTransform;
+                    var frame = new MatrixTransform(matrix).TransformBounds(BasketHardwareDrawing.Outline.Bounds);
+                    Check(matrix.M11 > 0 && Math.Abs(matrix.M11 + matrix.M22) < 0.000001 && matrix.M12 == 0 && matrix.M21 == 0,
+                        "Press display fit stretched or compressed the basket proportions at " + size + ".");
+                    Check(drawing.FillPanel && viewport.ScrollableHeight < 1 && viewport.ScrollableWidth < 1
+                        && frame.Left >= 0 && frame.Right <= viewport.ViewportWidth && frame.Top >= 0 && frame.Bottom <= viewport.ViewportHeight,
+                        "Press display fit clipped the basket at " + size + ".");
+                    Check(drawing.LayerAnnotations.Count == 6, "Press display fit lost a basket layer label.");
+                    foreach (var annotation in drawing.LayerAnnotations)
+                    {
+                        Check(annotation.QuantityBounds.Left >= 0 && annotation.WeightBounds.Right <= drawing.ActualWidth
+                            && annotation.QuantityBounds.Top >= 0 && annotation.QuantityBounds.Bottom <= drawing.ActualHeight
+                            && annotation.WeightBounds.Top >= 0 && annotation.WeightBounds.Bottom <= drawing.ActualHeight,
+                            "Press display fit clipped a layer label.");
+                    }
+                    for (int index = 1; index < drawing.LayerAnnotations.Count; index++)
+                    {
+                        Check(!drawing.LayerAnnotations[index - 1].QuantityBounds.IntersectsWith(drawing.LayerAnnotations[index].QuantityBounds)
+                            && !drawing.LayerAnnotations[index - 1].WeightBounds.IntersectsWith(drawing.LayerAnnotations[index].WeightBounds),
+                            "Press display fit overlapped adjacent layer labels.");
+                    }
+                    var profileBounds = basket.Profiles[0].DrawingBounds;
+                    var projected = new MatrixTransform(matrix).TransformBounds(profileBounds);
+                    Check(Math.Abs(projected.Width / projected.Height - profileBounds.Width / profileBounds.Height) < 0.000001,
+                        "Press display fit changed the profile aspect ratio.");
+                }
+            }
+            finally { window.Close(); }
         }
         private static void CheckAnnotations(BasketDrawing drawing, Rect frame)
         {

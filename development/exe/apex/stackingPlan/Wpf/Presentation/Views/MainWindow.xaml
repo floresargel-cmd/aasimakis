@@ -1,6 +1,6 @@
 <Window x:Class="ApexStackPlan.Wpf.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ApexStackPlan.Wpf"
- Title="APEX · Production Stacking Plan" Width="1500" Height="950" MinWidth="1000" MinHeight="560"
+ Title="APEX · Production Stacking Plan" Width="1500" Height="950" MinWidth="1000" MinHeight="560" WindowState="Maximized"
  Background="#E9EDF1" Foreground="#1D2B38" FontFamily="Segoe UI" FontSize="14" AllowDrop="True" Drop="OpenDroppedFile" UseLayoutRounding="True">
  <Window.Resources>
   <SolidColorBrush x:Key="Muted" Color="#5D6D7E"/>
