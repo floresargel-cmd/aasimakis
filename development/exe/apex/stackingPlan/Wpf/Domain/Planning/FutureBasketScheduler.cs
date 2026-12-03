@@ -278,7 +278,9 @@ namespace ApexStackPlan.Wpf
                     break;
                 }
                 bool sameSo = index > 0 && (order.So ?? "").Split('-')[0].Trim() == (queue[index - 1].So ?? "").Split('-')[0].Trim();
-                bool manualSplit = !sameSo && ((order.OnNextBasket && current.WeightKg > 0) || (index > 0 && order.TemperType != queue[index - 1].TemperType));
+                // Qt evaluates this before loading recorded layers into its empty
+                // first basket. The WPF seed must not make the first order split.
+                bool manualSplit = index > 0 && !sameSo && ((order.OnNextBasket && current.WeightKg > 0) || order.TemperType != queue[index - 1].TemperType);
                 if (manualSplit && !nextBasket())
                 {
                     break;

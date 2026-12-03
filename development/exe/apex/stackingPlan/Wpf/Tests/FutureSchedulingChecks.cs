@@ -135,6 +135,29 @@ namespace ApexStackPlan.Wpf
             result = Build(rules, profile, new[] { order }, null, recorded);
             Check(result.Plan.Baskets[0].SourceBasketId == 77 && order.FuturePlanned == 3 && result.UnplannedPieces == 1, "Current-basket continuation differs from the legacy remainder pass.");
             Check(layer.Count == 1 && Math.Abs(layer.ProfileWeightKg - 15) < 1e-8, "Scheduling may not mutate recorded basket state.");
+            // Qt checks the first order's next-basket flag before loading live
+            // layers, while its basket is empty. WPF must continue that load too.
+            order.OnNextBasket = true;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets.Count == 1 && result.Plan.Baskets[0].SourceBasketId == 77
+                && result.Plan.Baskets[0].Profiles.Where(value => !value.IsRecorded).Sum(value => value.Quantity) == 3
+                && order.FuturePlanned == 3 && result.UnplannedPieces == 1,
+                "The first order's next-basket flag must not split new production from its recorded basket.");
+            order.OnNextLayer = true;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets.Count == 1 && result.Plan.Baskets[0].SourceBasketId == 77
+                && result.Plan.Baskets[0].Profiles.Any(value => !value.IsRecorded && value.Layer == 2)
+                && order.FuturePlanned > 0,
+                "Combined next-basket and next-layer flags must continue the current basket on a new layer.");
+            second = Order("200-1-1", 1, 1);
+            second.OnNextBasket = true;
+            result = Build(rules, profile, new[] { order, second }, null, recorded);
+            Check(result.Plan.Baskets.Count == 2 && result.Plan.Baskets[0].SourceBasketId == 77
+                && result.Plan.Baskets[0].Profiles.Any(value => !value.IsRecorded && value.So == order.So)
+                && result.Plan.Baskets[1].Profiles.Any(value => !value.IsRecorded && value.So == second.So),
+                "A later different SO must still honor its next-basket flag after current-basket continuation.");
+            Check(layer.Count == 1 && Math.Abs(layer.ProfileWeightKg - 15) < 1e-8,
+                "Next-basket continuation may not mutate recorded basket state.");
             Check(DetackerRouting.Destination("paint", "", "000") == "HCB" && DetackerRouting.Destination("", "", "000") == "HCA"
                 && DetackerRouting.Destination("", "", null) == "Unknown", "Destination forecasting differs from the legacy rule.");
         }
