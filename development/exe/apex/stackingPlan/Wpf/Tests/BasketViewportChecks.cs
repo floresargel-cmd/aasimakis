@@ -62,11 +62,40 @@ namespace ApexStackPlan.Wpf
                 Check(defaultDrawing.FillPanel && !defaultDrawing.FillWidth && defaultViewport.ScrollableHeight < 1, "Default panel fit must show the complete basket without scrolling.");
                 Check(defaultBounds.Top >= 0 && defaultBounds.Bottom <= defaultViewport.ViewportHeight && defaultBounds.Left >= 0 && defaultBounds.Right <= defaultViewport.ViewportWidth,
                     "Default fit clipped the basket frame.");
-                Check(defaultBounds.Width >= defaultViewport.ViewportWidth - 245 && Math.Abs(defaultDrawing.ViewTransform.M11 + defaultDrawing.ViewTransform.M22) > 0.01, "Panel fit did not use the available width and height.");
-                Check(defaultBounds.Height >= defaultViewport.ViewportHeight - 17, "Default fit left unnecessary vertical padding.");
+                Check(Math.Abs(defaultDrawing.ViewTransform.M11 + defaultDrawing.ViewTransform.M22) < 0.000001,
+                    "Default basket fit must preserve profile proportions.");
+                Check(defaultBounds.Width >= defaultViewport.ViewportWidth - 245 || defaultBounds.Height >= defaultViewport.ViewportHeight - 17,
+                    "Default basket fit did not use the available area.");
                 CheckAnnotations(defaultDrawing, defaultBounds);
                 var panelCenter = new Point(original.Left + original.Width / 2, original.Top + original.Height / 2);
-                Check(ReferenceEquals(defaultDrawing.ProfileAt(defaultDrawing.ViewTransform.Transform(panelCenter)), profile), "Stretched-view selection did not match the profile.");
+                Check(ReferenceEquals(defaultDrawing.ProfileAt(defaultDrawing.ViewTransform.Transform(panelCenter)), profile), "Default-view selection did not match the profile.");
+                // Effective WPF sizes for operator displays using larger Windows text/DPI scaling.
+                foreach (var size in new[] { new Size(1280, 680), new Size(1067, 590) })
+                {
+                    App.RenderContent((FrameworkElement)window.Content, (int)size.Width, (int)size.Height, path + ".operator-" + size.Width + ".png");
+                    var frame = new MatrixTransform(defaultDrawing.ViewTransform).TransformBounds(BasketHardwareDrawing.Outline.Bounds);
+                    Check(defaultViewport.ViewportHeight >= (size.Width >= 1200 ? 330 : 240),
+                        "Operator layout did not reserve enough height for the basket.");
+                    Check(defaultViewport.ScrollableHeight < 1 && frame.Left >= 0 && frame.Right <= defaultViewport.ViewportWidth
+                        && frame.Top >= 0 && frame.Bottom <= defaultViewport.ViewportHeight,
+                        "Operator layout clipped the complete basket.");
+                    Check(Math.Abs(defaultDrawing.ViewTransform.M11 + defaultDrawing.ViewTransform.M22) < 0.000001,
+                        "Operator layout distorted the profile aspect ratio.");
+                    CheckAnnotations(defaultDrawing, frame);
+                    var screenPoint = defaultDrawing.ViewTransform.Transform(panelCenter);
+                    Check(ReferenceEquals(defaultDrawing.ProfileAt(screenPoint), profile), "Operator-layout profile hit testing is incorrect.");
+                    var footer = window.EquipmentStatusButton.TranslatePoint(new Point(), (FrameworkElement)window.Content);
+                    Check(footer.Y + window.EquipmentStatusButton.ActualHeight <= size.Height,
+                        "Operator layout clipped the bottom status controls.");
+                }
+                window.DestinationHoldBanner.Visibility = Visibility.Visible;
+                window.DestinationHoldText.Text = "Destination change: replace the physical basket before automatic production continues.";
+                window.AlertBanner.Visibility = Visibility.Visible;
+                window.ViewModel.AlertBannerTextText = "ERROR · Production refresh is unavailable; displayed data may be stale.";
+                App.RenderContent((FrameworkElement)window.Content, 1067, 590, path + ".operator-alerts.png");
+                Check(defaultViewport.ViewportHeight >= 150 && defaultViewport.ScrollableHeight < 1,
+                    "Operator alerts and destination holds displaced the basket out of view.");
+                window.DestinationHoldBanner.Visibility = window.AlertBanner.Visibility = Visibility.Collapsed;
                 profile.Quantity = profile.DrawnPieces = int.MaxValue;
                 profile.CombNumber = 13;
                 defaultDrawing.Basket = basket;

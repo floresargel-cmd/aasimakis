@@ -178,7 +178,7 @@ namespace ApexStackPlan.Wpf
                 try
                 {
                     await DatabaseSaveChecks.VerifyDatabaseAsync();
-                    File.WriteAllText(e.Args[1], "PASS: physical-replacement-only release without Ready or quantity changes; durable destination hold, restart, physical identity, on-press blocking; actual SQL deadlock/lock-timeout retries, exactly-once transaction effects, rollback/cancellation, shared unit-of-work repositories, legacy ERP/history synchronization, billet yield, new-die defaults, temper validation, sync rollback/press isolation, Ready density precision, inline edit parity, atomic production/profile/flag saves, Double/length spacer recalculation, manual spacer override preservation, profile/order saves, automatic spacer persistence, missing rows, retry, field-level conflict checks, transaction rollback, identity/status checks, login/role validation, status and quantity changes, virtual jobs, queue ordering, press isolation, cancellation, physical basket identity, layer/comb saves, ready quantities, per-load duplicate prevention, equipment-state conflicts, weight limits, atomic basket rollback, periodic initial-job activation, pending-request normalization, processor ownership, press isolation, rollback/cancellation, retained notification refreshes, oven inventory identity mapping, transactional oven queue reordering, shared planning settings, per-account profile limits, field-level settings conflicts, missing rows, notifications, settings rollback and production deletion with stale-row/session checks, press/history isolation, retry and trigger/notification rollback.");
+                    File.WriteAllText(e.Args[1], "PASS: active-order destination trigger, missing-route handling and existing-state schema upgrade; physical-replacement-only release without Ready or quantity changes; durable destination hold, restart, physical identity, on-press blocking; actual SQL deadlock/lock-timeout retries, exactly-once transaction effects, rollback/cancellation, shared unit-of-work repositories, legacy ERP/history synchronization, billet yield, new-die defaults, temper validation, sync rollback/press isolation, Ready density precision, inline edit parity, atomic production/profile/flag saves, Double/length spacer recalculation, manual spacer override preservation, profile/order saves, automatic spacer persistence, missing rows, retry, field-level conflict checks, transaction rollback, identity/status checks, login/role validation, status and quantity changes, virtual jobs, queue ordering, press isolation, cancellation, physical basket identity, layer/comb saves, ready quantities, per-load duplicate prevention, equipment-state conflicts, weight limits, atomic basket rollback, periodic initial-job activation, pending-request normalization, processor ownership, press isolation, rollback/cancellation, retained notification refreshes, oven inventory identity mapping, transactional oven queue reordering, shared planning settings, per-account profile limits, field-level settings conflicts, missing rows, notifications, settings rollback and production deletion with stale-row/session checks, press/history isolation, retry and trigger/notification rollback.");
                     Shutdown(0);
                 }
                 catch (Exception error) { File.WriteAllText(e.Args[1], "FAIL: " + error.GetType().Name + (error is SqlException ? " SQL error " + ((SqlException)error).Number : " " + error.Message)); Shutdown(1); }
@@ -406,7 +406,7 @@ namespace ApexStackPlan.Wpf
 
                     RenderPreview(window, e.Args[1]);
                     RenderContent((FrameworkElement)window.Content, 1050, 700, e.Args[1] + ".compact.png");
-                    File.WriteAllText(e.Args[1] + ".result.txt", "PASS: destination-change hold/replacement and PLC-bank separation; MVC/MVVM controller/repository contracts, dashboard bindings, transaction-scope isolation, bounded retry/backoff, uncertain-commit protection, legacy unset-Double handling, billet arithmetic, multiplicity range/overflow, configured INFO/WARN/ERROR logging, daily rollover, concurrent writes and sink fallback, legacy refresh interval mapping, Now/Next timer deadlines, pause/resume/retry/overlap handling, future scheduling, weight/spacer budgets, current-basket continuation, double length, temper/destination/manual splits, unscheduled-demand accounting, legacy nesting/comb limits, automatic spacer selection, original basket hardware DXF, local profile/spacer editing, edit/reset isolation, legacy order/per-profile drawing colors, expandable order details, 31,250 legacy oven placement cases, oven capacity/length/occupancy handling, settings validation, arc-aware geometry caching, operator shortcut/text-edit isolation, virtual-die validation, deletion audit escaping, offline help search and WPF rendering.");
+                    File.WriteAllText(e.Args[1] + ".result.txt", "PASS: destination-change hold/replacement and PLC-bank separation; MVC/MVVM controller/repository contracts, dashboard bindings, transaction-scope isolation, bounded retry/backoff, uncertain-commit protection, Qt length-based unset-Double defaults, billet arithmetic, multiplicity range/overflow, configured INFO/WARN/ERROR logging, daily rollover, concurrent writes and sink fallback, proportional basket fitting and compact operator layouts, legacy refresh interval mapping, Now/Next timer deadlines, pause/resume/retry/overlap handling, future scheduling, weight/spacer budgets, current-basket continuation, double length, temper/destination/manual splits, unscheduled-demand accounting, legacy nesting/comb limits, automatic spacer selection, original basket hardware DXF, flat 3D polylines with non-planar/mesh rejection, local profile/spacer editing, in-flight press-switch cancellation and genuine worker fault propagation, edit/reset isolation, legacy order/per-profile drawing colors, expandable order details, 31,250 legacy oven placement cases, oven capacity/length/occupancy handling, settings validation, arc-aware geometry caching, operator shortcut/text-edit isolation, virtual-die validation, deletion audit escaping, offline help search and WPF rendering.");
                     Shutdown(0);
                 }
                 catch (Exception error) { File.WriteAllText(e.Args[1] + ".result.txt", error.ToString()); Shutdown(1); }
@@ -523,6 +523,40 @@ namespace ApexStackPlan.Wpf
                 if (Math.Abs(polyline.Bounds.Width - 10) > 0.01 || Math.Abs(polyline.Bounds.Height - 10) > 0.01)
                 {
                     throw new InvalidDataException("Legacy DXF polylines were lost.");
+                }
+
+                Func<int, double, double, string> spatial = (flags, firstZ, lastZ) =>
+                    "0\nSECTION\n2\nENTITIES\n0\nPOLYLINE\n70\n" + flags + "\n230\n-1\n"
+                    + "0\nVERTEX\n70\n32\n10\n0\n20\n0\n30\n" + firstZ.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "\n0\nVERTEX\n70\n32\n10\n20\n20\n0\n30\n" + firstZ.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "\n0\nVERTEX\n70\n32\n10\n0\n20\n10\n30\n" + lastZ.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "\n0\nSEQEND\n0\nENDSEC\n0\nEOF\n";
+                foreach (double z in new[] { 0.0, 7.0 })
+                {
+                    File.WriteAllText(file, spatial(9, z, z));
+                    var flat3d = DxfProfileStore.Read(file, 0, CancellationToken.None);
+                    var rotated3d = DxfProfileStore.Read(file, 90, CancellationToken.None);
+                    if (Math.Abs(flat3d.Bounds.Width - 20) > 0.01 || Math.Abs(flat3d.Bounds.Height - 10) > 0.01
+                        || Math.Abs(rotated3d.Bounds.Width - 10) > 0.01 || Math.Abs(rotated3d.Bounds.Height - 20) > 0.01
+                        || !flat3d.StrokeContains(new Pen(Brushes.Black, 0.1), new Point(0, 10)))
+                    {
+                        throw new InvalidDataException("Flat 3D polylines lost their XY geometry, rotation or world-coordinate orientation.");
+                    }
+                }
+                File.WriteAllText(file, spatial(8, 0, 0));
+                var open3d = DxfProfileStore.Read(file, 0, CancellationToken.None);
+                if (open3d.StrokeContains(new Pen(Brushes.Black, 0.1), new Point(0, 5)))
+                {
+                    throw new InvalidDataException("An open flat 3D polyline gained an artificial closing segment.");
+                }
+                foreach (string unsupported in new[] { spatial(9, 0, 1), spatial(16, 0, 0), spatial(64, 0, 0), spatial(10, 0, 0),
+                    spatial(9, 0, 0).Replace("70\n32", "70\n128"), spatial(9, 0, 0).Replace("70\n32", "70\n32\n42\n1") })
+                {
+                    File.WriteAllText(file, unsupported);
+                    bool rejected = false;
+                    try { DxfProfileStore.Read(file, 0, CancellationToken.None); }
+                    catch (NotSupportedException) { rejected = true; }
+                    if (!rejected) { throw new InvalidDataException("Non-planar or mesh DXF geometry was flattened into an incorrect profile."); }
                 }
 
                 File.WriteAllText(file, "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n70\n0\n10\n0\n20\n0\n42\n1\n10\n10\n20\n0\n0\nENDSEC\n0\nEOF\n");

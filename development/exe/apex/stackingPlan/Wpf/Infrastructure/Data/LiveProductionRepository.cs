@@ -305,17 +305,17 @@ namespace ApexStackPlan.Wpf
             var destinations = new Dictionary<string, string>();
             var rules = settings.LayoutForPress(press);
             EffectivePlanningSettings effective;
+            string currentJob = "";
             using (var connection = new SqlConnection(settings.ConnectionString))
             {
                 await connection.OpenAsync(token).ConfigureAwait(false);
                 var preferences = await PlanningSettingsStore.ReadAsync(connection, null, settings.OperatorId, token).ConfigureAwait(false);
                 effective = PlanningSettingsStore.Effective(preferences, settings.QueueLimit, settings.ArcAngleForLine);
                 rules.MinimumSupportPercent = effective.MinimumSupport;
-                string currentJob = "";
                 using (var command = connection.CreateCommand())
                 {
                     command.CommandTimeout = 5;
-                    command.CommandText = "SELECT TOP(1) CONCAT(SONUM,'-',SOITEMNUM,'-',LOT) FROM [SAE01PRESS0" + press + "].[apex].[dbo].[SAW_JOB] WHERE START_DT IS NOT NULL AND STOP_DT IS NULL";
+                    command.CommandText = "SELECT TOP(1) CONCAT(SONUM,'-',SOITEMNUM,'-',LOT) FROM [SAE01PRESS0" + press + "].[apex].[dbo].[SAW_JOB] WHERE START_DT IS NOT NULL AND STOP_DT IS NULL ORDER BY START_DT DESC";
                     try
                     {
                         currentJob = Convert.ToString(await command.ExecuteScalarAsync(token).ConfigureAwait(false), CultureInfo.InvariantCulture);
@@ -394,7 +394,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                                 Required = Int(reader, 6),
                                 Stacked = Int(reader, 7),
                                 LinearDensity = reader.IsDBNull(8) ? 0 : Convert.ToDouble(reader.GetValue(8), CultureInfo.InvariantCulture),
-                                DoubleLength = LegacyProductionRules.IsDouble(Int(reader, 9)),
+                                DoubleLength = LegacyProductionRules.IsDouble(Int(reader, 9), Int(reader, 5)),
                                 OnNextBasket = Int(reader, 10) != 0,
                                 OnNextLayer = Int(reader, 11) != 0,
                                 TemperType = Int(reader, 12)
@@ -434,7 +434,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                                 So = Text(reader, 2),
                                 Die = Int(reader, 3),
                                 Quantity = Int(reader, 4),
-                                DoubleLength = LegacyProductionRules.IsDouble(Int(reader, 5)),
+                                DoubleLength = LegacyProductionRules.IsDouble(Int(reader, 5), Int(reader, 6)),
                                 LengthMm = Int(reader, 6),
                                 LinearDensity = reader.IsDBNull(7) ? 0 : Convert.ToDouble(reader.GetValue(7), CultureInfo.InvariantCulture)
                             });
@@ -447,7 +447,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                         }
                     }
                 }
-                var keys = orders.Select(order => DetackerRouting.ItemKey(order.So)).Concat(layers.Select(layer => DetackerRouting.ItemKey(layer.So))).Where(key => key.Length > 0).Distinct().ToArray();
+                var keys = orders.Select(order => DetackerRouting.ItemKey(order.So)).Concat(layers.Select(layer => DetackerRouting.ItemKey(layer.So))).Concat(new[] { DetackerRouting.ItemKey(currentJob) }).Where(key => key.Length > 0).Distinct().ToArray();
                 for (int offset = 0; offset < keys.Length; offset += 500)
                 {
                     using (var command = connection.CreateCommand())
@@ -546,6 +546,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                 Rules = rules,
                 CapturedAt = DateTime.Now,
                 Press = press,
+                CurrentJob = currentJob,
                 LabelRows = labelRows,
                 DrawingArcAngle = effective.ArcAngle,
                 SettingsNotice = effective.Notice
@@ -566,9 +567,30 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
             return result;
         }
 
-        internal async Task<LiveProductionData> RecalculateAsync(ProductionPreviewContext context, PreviewEdits edits, CancellationToken token)
+        // Catch cooperative cancellation inside the worker where it is raised. Letting it
+        // escape Task.Run makes Visual Studio report a user-unhandled worker exception.
+        // Return a cancelled task so callers still discard the obsolete press's result.
+        internal static Task<T> RunCalculationAsync<T>(Func<T> calculate, CancellationToken token)
         {
-            return await Task.Run(() =>
+            return Task.Run(() =>
+            {
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    T result = calculate();
+                    token.ThrowIfCancellationRequested();
+                    return Task.FromResult(result);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return Task.FromCanceled<T>(token);
+                }
+            }, token);
+        }
+
+        internal Task<LiveProductionData> RecalculateAsync(ProductionPreviewContext context, PreviewEdits edits, CancellationToken token)
+        {
+            return RunCalculationAsync(() =>
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var orders = context.Orders.Select(order => order.Copy()).ToList();
@@ -631,7 +653,6 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                     order.DrawingStatus = outlines[order.Die].Status;
                     order.SpacerSummary = LegacySpacerSelection.Summary(outlines[order.Die], order.LengthMm, order.DoubleLength);
                 }
-                LastDrawings = outlines;
                 double drawingSeconds = watch.Elapsed.TotalSeconds;
                 var plan = NestedRecordedLayout.Build(layers, context.CapturedAt, baseline, rules, token);
                 var seed = edits.Profiles.Count > 0 ? NestedRecordedLayout.Build(layers, context.CapturedAt, outlines, rules, token) : plan;
@@ -652,6 +673,8 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                     }
                 }
 
+                token.ThrowIfCancellationRequested();
+                LastDrawings = outlines;
                 return new LiveProductionData
                 {
                     Orders = orders,
@@ -665,7 +688,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                     DrawingSummary = string.Format("DXF drawings: {0}/{1} dies loaded", outlines.Count(item => item.Value.Outline != null), outlines.Count) + (context.HardwareNotice == null ? "" : " · " + context.HardwareNotice) + (context.SettingsNotice == null ? "" : " · " + context.SettingsNotice)
                         + (outlines.Any(item => item.Value.Outline == null) ? " · Unavailable: " + string.Join(", ", outlines.Where(item => item.Value.Outline == null).Select(item => item.Key + " (" + item.Value.Status + ")")) : "")
                 };
-            }, token).ConfigureAwait(false);
+            }, token);
         }
 
         private ProfileDrawing LoadDrawing(int die, ProfilePreviewSettings profile, bool edited, CancellationToken token, double arcAngle)

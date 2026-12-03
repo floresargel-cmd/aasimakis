@@ -173,7 +173,7 @@ namespace ApexStackPlan.Wpf
                     Func<int, int> integer = i => reader.IsDBNull(i) ? 0 : Convert.ToInt32(reader.GetValue(i), CultureInfo.InvariantCulture);
                     if (!string.Equals(Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture).Trim(), (expected.So ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
                         || integer(1) != expected.Die || integer(2) != expected.Press || integer(3) != 0
-                        || (checkLength && (integer(6) != expected.LengthMm || LegacyProductionRules.IsDouble(integer(7)) != expected.DoubleLength)))
+                        || (checkLength && (integer(6) != expected.LengthMm || LegacyProductionRules.IsDouble(integer(7), integer(6)) != expected.DoubleLength)))
                     {
                         throw new EditConflictException("The selected production row changed or is no longer scheduled. Nothing was saved. Refresh before editing again.");
                     }

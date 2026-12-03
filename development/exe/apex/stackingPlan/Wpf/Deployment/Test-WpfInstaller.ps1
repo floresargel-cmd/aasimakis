@@ -11,8 +11,8 @@ function Get-MsiRows([string]$Sql,[int]$Columns) {
 function Assert-Package([bool]$Condition,[string]$Message) { if(!$Condition) { throw $Message } }
 try {
     $properties=@{}; Get-MsiRows 'SELECT `Property`,`Value` FROM `Property`' 2 | ForEach-Object { $properties[$_[0]]=$_[1] }
-    Assert-Package ($properties['ProductVersion'] -eq '6.3.3') 'Wrong MSI version.'
-    Assert-Package ($properties['ProductCode'] -eq '{C12418A5-1368-4673-827C-305C8D70F3D1}') 'Wrong WPF product identity.'
+    Assert-Package ($properties['ProductVersion'] -eq '6.3.8') 'Wrong MSI version.'
+    Assert-Package ($properties['ProductCode'] -eq '{02DCBAEA-AF90-4180-9938-D779191825F0}') 'Wrong WPF product identity.'
     Assert-Package ($properties['UpgradeCode'] -eq '{B734DF12-18F0-46C9-A019-C7E74987516C}') 'Wrong WPF upgrade identity.'
     Assert-Package ($properties['ALLUSERS'] -eq '1') 'Installer must use per-machine scope.'
     Assert-Package ($properties['PRESSNUMBER'] -eq '0' -and ($properties['SecureCustomProperties'] -split ';') -contains 'PRESSNUMBER') 'Machine selection must be explicit and reach the elevated installer.'
@@ -30,7 +30,7 @@ try {
     $names=@($files | ForEach-Object { ($_[0] -split '\|')[-1] })
     foreach($required in @('ApexStackPlan.Wpf.exe','ApexStackPlan.Wpf.exe.config','app.ini.example','README.md','Import-WpfSettings.ps1','Test-WpfDeployment.ps1','001_BasketReadyReceipts.sql','Wpf.Plc.example.ini')) { Assert-Package ($names -contains $required) ('Missing package file: '+$required) }
     Assert-Package ($names.Count -eq 8) 'Unexpected package payload. Review dependencies and production configuration exposure.'
-    Assert-Package (@($files | Where-Object { $_[0] -match 'ApexStackPlan.Wpf.exe$' -and $_[2] -eq '6.3.3.0' }).Count -eq 1) 'Executable file version does not match the installer.'
+    Assert-Package (@($files | Where-Object { $_[0] -match 'ApexStackPlan.Wpf.exe$' -and $_[2] -eq '6.3.8.0' }).Count -eq 1) 'Executable file version does not match the installer.'
     $shortcuts=@(Get-MsiRows 'SELECT `Directory_`,`Component_`,`Target`,`Arguments`,`WkDir` FROM `Shortcut`' 5)
     Assert-Package ($shortcuts.Count -eq 2) 'Start and Desktop shortcuts are required.'
     $exeComponent=($files | Where-Object { $_[0] -match 'ApexStackPlan.Wpf.exe$' })[1]

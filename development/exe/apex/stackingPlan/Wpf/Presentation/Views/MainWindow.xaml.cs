@@ -55,12 +55,12 @@ namespace ApexStackPlan.Wpf
         }
 
         private async Task<DestinationChangeStatus> CheckDestinationAsync(ProductionConnectionSettings settings, OperatorSession user,
-            int press, LiveProductionData data, CancellationToken token, bool prompt)
+            int press, LiveProductionData data, CancellationToken token, bool prompt, bool startingOrder = false)
         {
             DestinationChangeStatus status;
             try
             {
-                status = await new DestinationChangeStore(settings.ConnectionString, settings.TemperConnectionString, user).EvaluateAsync(press, data, token);
+                status = await new DestinationChangeStore(settings.ConnectionString, settings.TemperConnectionString, user).EvaluateAsync(press, data, token, startingOrder);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception error)
@@ -81,7 +81,7 @@ namespace ApexStackPlan.Wpf
                     equipmentWindow?.HoldForDestination(status.Message);
                 }
                 DestinationHoldText.Text = status.Message;
-                DestinationHoldBanner.Visibility = status.Blocked ? Visibility.Visible : Visibility.Collapsed;
+                DestinationHoldBanner.Visibility = status.Blocked && (status.RequiredBasketNumber > 0 || startingOrder) ? Visibility.Visible : Visibility.Collapsed;
                 if (status.Blocked && prompt && status.PromptKey.Length > 0 && _destinationPromptKey != press + "/" + status.PromptKey)
                 {
                     _destinationPromptKey = press + "/" + status.PromptKey;
@@ -1788,7 +1788,7 @@ namespace ApexStackPlan.Wpf
                 {
                     await authorize();
                     var data = await loadData(sourceToken);
-                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, sourceToken, false);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, sourceToken, false, true);
                     if (hold.Blocked)
                     {
                         throw new DestinationChangeBlockedException(hold.Message);
@@ -1797,7 +1797,7 @@ namespace ApexStackPlan.Wpf
                 Func<Task> verifyPlan = async () =>
                 {
                     var current = await loadData(CancellationToken.None);
-                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, current, sourceToken, false);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, current, sourceToken, false, true);
                     if (hold.Blocked)
                     {
                         throw new DestinationChangeBlockedException(hold.Message);
@@ -1820,7 +1820,7 @@ namespace ApexStackPlan.Wpf
                         throw new System.IO.InvalidDataException("Local preview plans cannot be published.");
                     }
 
-                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, token, false);
+                    var hold = await CheckDestinationAsync(sourceSettings, sourceUser, sourcePress, data, token, false, true);
                     if (hold.Blocked)
                     {
                         throw new DestinationChangeBlockedException(hold.Message);

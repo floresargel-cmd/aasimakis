@@ -143,7 +143,7 @@ namespace ApexStackPlan.Wpf
             TemperInput.SelectedItem = selected.Temper;
             LengthInput.Text = selected.Length.ToString();
             DensityInput.Text = selected.Density.ToString("0.00", CultureInfo.CurrentCulture);
-            DoubleInput.IsChecked = LegacyProductionRules.IsDouble(selected.DoubleLengthCode);
+            DoubleInput.IsChecked = LegacyProductionRules.IsDouble(selected.DoubleLengthCode, selected.Length);
             TotalInput.IsEnabled = user.Has(OperatorRole.Office | OperatorRole.Stacker);
             BasketInput.IsEnabled = user.Has(OperatorRole.Stacker);
             TemperInput.IsEnabled = LengthInput.IsEnabled = DensityInput.IsEnabled = selected.IsVirtual && user.Has(OperatorRole.Office);
@@ -215,7 +215,7 @@ namespace ApexStackPlan.Wpf
             desired.Temper = TemperInput.IsEnabled && TemperInput.SelectedItem != null ? Convert.ToString(TemperInput.SelectedItem).Trim() : selected.Temper;
             desired.Status = int.Parse((string)((ComboBoxItem)StatusInput.SelectedItem).Tag);
             // Preserve legacy unknown/import codes unless the operator changes the checkbox.
-            if ((DoubleInput.IsChecked == true) != (LegacyProductionRules.IsDouble(selected.DoubleLengthCode)))
+            if ((DoubleInput.IsChecked == true) != (LegacyProductionRules.IsDouble(selected.DoubleLengthCode, selected.Length)))
             {
                 desired.DoubleLengthCode = DoubleInput.IsChecked == true ? 2 : 1;
             }
@@ -283,7 +283,7 @@ namespace ApexStackPlan.Wpf
             bool dirty = TotalInput.Text.Trim() != selected.Total.ToString() || BasketInput.Text.Trim() != selected.InBaskets.ToString()
                 || (TemperInput.SelectedItem != null && Convert.ToString(TemperInput.SelectedItem).Trim() != selected.Temper) || LengthInput.Text.Trim() != selected.Length.ToString()
                 || DensityInput.Text.Trim() != selected.Density.ToString("0.00", CultureInfo.CurrentCulture)
-                || (DoubleInput.IsChecked == true) != (LegacyProductionRules.IsDouble(selected.DoubleLengthCode))
+                || (DoubleInput.IsChecked == true) != (LegacyProductionRules.IsDouble(selected.DoubleLengthCode, selected.Length))
                 || (StatusInput.SelectedItem as ComboBoxItem)?.Tag as string != selected.Status.ToString();
             if (dirty)
             {

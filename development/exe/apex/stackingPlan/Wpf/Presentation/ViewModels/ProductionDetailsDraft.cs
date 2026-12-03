@@ -505,7 +505,7 @@ namespace ApexStackPlan.Wpf
             values[nameof(TemperText)] = source.Temper ?? "";
             values[nameof(LengthText)] = source.Length.ToString();
             values[nameof(DensityText)] = source.Density.ToString("0.00", CultureInfo.CurrentCulture);
-            values[nameof(DoubleLength)] = LegacyProductionRules.IsDouble(source.DoubleLengthCode);
+            values[nameof(DoubleLength)] = LegacyProductionRules.IsDouble(source.DoubleLengthCode, source.Length);
             values[nameof(AngleText)] = profile.Angle.ToString(CultureInfo.CurrentCulture);
             values[nameof(SpacingText)] = profile.Spacing.ToString(CultureInfo.CurrentCulture);
             values[nameof(MultiplicityText)] = profile.Multiplicity.ToString();
@@ -513,7 +513,7 @@ namespace ApexStackPlan.Wpf
             values[nameof(NextBasket)] = order.OnNextBasket;
             values[nameof(NextLayer)] = order.OnNextLayer;
             values[nameof(AutomaticSpacers)] = profile.AutomaticSpacers;
-            var slots = profile.AutomaticSpacers ? LegacySpacerSelection.Calculate(source.Length, LegacyProductionRules.IsDouble(source.DoubleLengthCode)) : profile.Spacers;
+            var slots = profile.AutomaticSpacers ? LegacySpacerSelection.Calculate(source.Length, LegacyProductionRules.IsDouble(source.DoubleLengthCode, source.Length)) : profile.Spacers;
             for (int i = 1; i <= 8; i++)
             {
                 values["Spacer" + i] = slots[i - 1];
@@ -627,7 +627,7 @@ namespace ApexStackPlan.Wpf
                 desired.Temper = (TemperText ?? "").Trim();
             }
 
-            if (DoubleLength != (LegacyProductionRules.IsDouble(OriginalProduction.DoubleLengthCode)))
+            if (DoubleLength != (LegacyProductionRules.IsDouble(OriginalProduction.DoubleLengthCode, OriginalProduction.Length)))
             {
                 desired.DoubleLengthCode = DoubleLength ? 2 : 1;
             }
@@ -662,7 +662,7 @@ namespace ApexStackPlan.Wpf
 
             if (profile.AutomaticSpacers || !profile.Spacers.Any(value => value))
             {
-                profile.Spacers = LegacySpacerSelection.Calculate(desired.Length, LegacyProductionRules.IsDouble(desired.DoubleLengthCode));
+                profile.Spacers = LegacySpacerSelection.Calculate(desired.Length, LegacyProductionRules.IsDouble(desired.DoubleLengthCode, desired.Length));
                 profile.AutomaticSpacers = false;
             }
             batch = DatabaseEditBatch.Create(new PreviewEdits().With(Order, profile, flags, context), press);

@@ -41,7 +41,10 @@ namespace ApexStackPlan.Wpf
         }
         internal static void Verify()
         {
-            Check(LegacyProductionRules.IsDouble(0) && LegacyProductionRules.IsDouble(2) && !LegacyProductionRules.IsDouble(1), "Legacy unset Double mapping");
+            Check(LegacyProductionRules.IsDouble(0, 3352) && !LegacyProductionRules.IsDouble(0, 3353)
+                && !LegacyProductionRules.IsDouble(0, 6706) && LegacyProductionRules.IsDouble(2, 6706)
+                && !LegacyProductionRules.IsDouble(1, 3000) && !LegacyProductionRules.IsDouble(99, 6706),
+                "Qt Double defaults must use the length only when no explicit Single/Double value is saved.");
             Check(LegacyProductionRules.BilletQuantity(10, 6000, 1000, 1000, 1000, 12000, 2, 3000, 0.5) == 2172, "Legacy billet quantity requires two truncations.");
             Check(LegacyProductionRules.BilletQuantity(0, 6000, 0, 0, 0, 12000, 2, 3000, 0.5) == null
                 && LegacyProductionRules.BilletQuantity(10, 6000, 0, 0, 0, 0, 2, 3000, 0.5) == 0, "Missing billet inputs and zero run-out fallback");
@@ -58,7 +61,17 @@ namespace ApexStackPlan.Wpf
             var profile = new ProfilePreviewSettings { Spacing = 7, InComb = true, AutomaticSpacers = true };
             var draft = new ProductionDetailsDraft(order, profile);
             QueueProductionRow desired;
-            Check(draft.DoubleLength && draft.ReadProduction(out desired) && desired.DoubleLengthCode == 0, "Opening an unset Double row must show the legacy state without silently rewriting it.");
+            Check(!draft.DoubleLength && draft.ReadProduction(out desired) && desired.DoubleLengthCode == 0, "Opening an unset Double row must show the legacy state without silently rewriting it.");
+            foreach (var sample in new[] { Tuple.Create(0, 6706, false), Tuple.Create(0, 3000, true), Tuple.Create(2, 6706, true), Tuple.Create(1, 3000, false) })
+            {
+                var row = order.QueueSource.Copy();
+                row.DoubleLengthCode = sample.Item1; row.Length = sample.Item2;
+                var displayed = order.Copy(); displayed.QueueSource = row; displayed.LengthMm = row.Length;
+                var initial = new ProductionDetailsDraft(displayed, profile);
+                Check(initial.DoubleLength == sample.Item3 && !initial.IsDirty && initial.ReadProduction(out desired)
+                    && desired.DoubleLengthCode == row.DoubleLengthCode,
+                    "Initial Double state must follow Qt without converting a default into a saved override.");
+            }
             var context = new ProductionPreviewContext { Orders = new List<ProductionOrder> { order }, Metadata = new Dictionary<int, ProfilePreviewSettings> { { 1, profile } }, MissingProfileDies = new HashSet<int> { 1 } };
             var edit = new PreviewEdits().With(order, profile, new OrderPreviewSettings(), context);
             Check(edit.OriginalProfiles[1] == null && DatabaseEditBatch.Create(edit, 1).Profiles[0].Desired["interProfileSpace"].Equals(7), "Imported defaults for an absent die must retain a missing-row concurrency baseline.");

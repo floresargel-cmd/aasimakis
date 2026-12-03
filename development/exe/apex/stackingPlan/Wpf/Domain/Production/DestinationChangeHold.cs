@@ -8,7 +8,7 @@ namespace ApexStackPlan.Wpf
     {
         internal int BasketId, BasketNumber, FillGeneration;
         internal string Item = "", Destination = "Unknown";
-        internal bool Held;
+        internal bool Held, StartConfirmed;
     }
 
     internal sealed class DestinationChangeStatus
@@ -40,16 +40,28 @@ namespace ApexStackPlan.Wpf
         }
 
         internal static DestinationChangeStatus Evaluate(DestinationChangeState state, int basketId, int basketNumber,
-            int generation, bool stable, string nextItem, string nextRoute)
+            int generation, bool stable, string nextItem, string nextRoute, bool orderStarted = true)
         {
-            if (state.Item.Length == 0 && !state.Held)
+            // Older versions latched holds just by looking ahead in the queue.
+            // Only holds established by a confirmed active/start request remain latched.
+            if (state.Held && !state.StartConfirmed) { state.Held = false; }
+            if (!orderStarted) { nextItem = ""; nextRoute = state.Destination; }
+            if (state.Item.Length == 0 && !state.Held && !string.IsNullOrEmpty(nextItem))
             {
                 state.Item = nextItem;
                 state.Destination = nextRoute;
             }
-            if (!string.IsNullOrEmpty(nextItem) && !SameRoute(state.Item, state.Destination, nextItem, nextRoute))
+            if (!state.Held && !string.IsNullOrEmpty(nextItem) && state.Item != nextItem)
             {
-                state.Held = true;
+                if (state.Destination == "Unknown" || nextRoute == "Unknown")
+                {
+                    return new DestinationChangeStatus { Blocked = true,
+                        Message = "Publishing blocked: destination information for the previous or active order is unavailable. Refresh the destination data before publishing." };
+                }
+                if (state.Destination != nextRoute)
+                {
+                    state.Held = state.StartConfirmed = true;
+                }
             }
             if (state.Held)
             {
@@ -61,11 +73,11 @@ namespace ApexStackPlan.Wpf
                         RequiredBasketNumber = state.BasketNumber,
                         PromptKey = state.BasketId + "/" + state.FillGeneration,
                         Message = "DESTINATION CHANGE - NEXT ORDER BLOCKED. Basket " + state.BasketNumber + " (" + state.Destination
-                            + ") to " + nextRoute + ". Change the physical basket. "
+                            + ") to " + (!string.IsNullOrEmpty(nextItem) && nextItem != state.Item && nextRoute != "Unknown" ? nextRoute : "a different destination") + ". Change the physical basket. "
                             + "The next order stays blocked until a different stationary basket is detected at this press. Closing this message does not release the hold."
                     };
                 }
-                state.Held = false;
+                state.Held = state.StartConfirmed = false;
                 state.Item = nextItem;
                 state.Destination = nextRoute;
             }

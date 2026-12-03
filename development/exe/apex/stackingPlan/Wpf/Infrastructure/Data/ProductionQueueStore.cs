@@ -233,7 +233,7 @@ namespace ApexStackPlan.Wpf
                 }
                 if (changes.Any(value => value.Key == "doubleLength") && !(additionalEdits?.Profiles.Any(edit => edit.Die == original.Die && edit.Desired.Any(field => field.Key.StartsWith("sp", StringComparison.Ordinal) && (edit.Original == null || !DatabaseEditBatch.Equal(edit.Original[field.Key], field.Value)))) ?? false))
                 {
-                    bool[] slots = LegacySpacerSelection.Calculate(desired.Length, LegacyProductionRules.IsDouble(desired.DoubleLengthCode));
+                    bool[] slots = LegacySpacerSelection.Calculate(desired.Length, LegacyProductionRules.IsDouble(desired.DoubleLengthCode, desired.Length));
                     using (var command = Command(connection, transaction, @"IF NOT EXISTS(SELECT die FROM dbo.profileCode WITH(UPDLOCK,HOLDLOCK) WHERE die=@die)
 INSERT dbo.profileCode(die,angle,interProfileSpace,multiplicity,inComb,sp1,sp2,sp3,sp4,sp5,sp6,sp7,sp8) VALUES(@die,0,0,1,0,0,0,0,0,0,0,0,0);
 UPDATE dbo.profileCode SET sp1=@s0,sp2=@s1,sp3=@s2,sp4=@s3,sp5=@s4,sp6=@s5,sp7=@s6,sp8=@s7 WHERE die=@die"))

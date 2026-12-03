@@ -135,6 +135,7 @@ namespace ApexStackPlan.Wpf
         public LayoutRules Rules;
         public DateTime CapturedAt;
         public int Press;
+        public string CurrentJob = "";
         public Dictionary<int, List<BasketLayerSettings>> SavedHardware;
         public string HardwareNotice;
         public double DrawingArcAngle;

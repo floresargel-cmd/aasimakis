@@ -335,10 +335,9 @@ namespace ApexStackPlan.Wpf
             double weightSpace = WeightSpace;
             double scaleX = Math.Max(1, ActualWidth - labelSpace - weightSpace - 24) / Math.Max(1, bounds.Width);
             double scaleY = Math.Max(1, ActualHeight - 16) / Math.Max(1, bounds.Height);
-            if (!FillPanel)
-            {
-                scaleX = scaleY = Math.Min(scaleX, scaleY);
-            }
+            // Fit the entire basket with one scale so profiles and hardware retain
+            // their proportions on short/high-DPI operator displays.
+            scaleX = scaleY = Math.Min(scaleX, scaleY);
 
             scaleX *= zoom;
             scaleY *= zoom;

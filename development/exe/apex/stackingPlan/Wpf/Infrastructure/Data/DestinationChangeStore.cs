@@ -14,7 +14,9 @@ namespace ApexStackPlan.Wpf.Infrastructure.Data
  CREATE TABLE dbo.WpfDestinationChangeState(
  PressNumber int NOT NULL PRIMARY KEY, BasketId int NOT NULL, BasketNumber int NOT NULL,
  FillGeneration int NOT NULL, ItemKey varchar(80) NOT NULL, Destination varchar(10) NOT NULL,
- Held bit NOT NULL, UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());";
+ Held bit NOT NULL, StartConfirmed bit NOT NULL DEFAULT(0), UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+IF COL_LENGTH('dbo.WpfDestinationChangeState','StartConfirmed') IS NULL
+ ALTER TABLE dbo.WpfDestinationChangeState ADD StartConfirmed bit NOT NULL DEFAULT(0);";
         private readonly string _source, _crane;
         private readonly OperatorSession _user;
         private readonly ISqlUnitOfWork _unitOfWork;
@@ -63,7 +65,18 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
             }
         }
 
-        internal async Task<DestinationChangeStatus> EvaluateAsync(int press, LiveProductionData data, CancellationToken token)
+        internal static ProductionOrder StartedOrder(LiveProductionData data, bool startingOrder = false)
+        {
+            if (startingOrder) { return data.Orders.FirstOrDefault(order => order.Remaining > 0); }
+            string active = data.PreviewContext.CurrentJob?.Trim();
+            if (string.IsNullOrEmpty(active)) { return null; }
+            // The active saw order may already be On press or outside the visible queue limit.
+            return data.Orders.FirstOrDefault(order => string.Equals(order.So?.Trim(), active, StringComparison.OrdinalIgnoreCase))
+                ?? new ProductionOrder { So = active, Press = data.PreviewContext.Press, Required = 1 };
+
+        }
+
+        internal async Task<DestinationChangeStatus> EvaluateAsync(int press, LiveProductionData data, CancellationToken token, bool startingOrder = false)
         {
             if (press != 1 && press != 2 || data == null || data.HasPreviewEdits || data.PreviewContext == null || data.PreviewContext.Press != press
                 || DateTime.Now - data.RefreshedAt > TimeSpan.FromSeconds(30) || data.RefreshedAt > DateTime.Now.AddSeconds(5))
@@ -74,13 +87,13 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
             {
                 throw new UnauthorizedAccessException("Sign in before evaluating the destination interlock.");
             }
-            var first = data.Orders.FirstOrDefault(order => order.Remaining > 0);
+            var first = StartedOrder(data, startingOrder);
             if (first != null && first.Press != press)
             {
                 throw new InvalidDataException("Destination interlock data belongs to another press.");
             }
             var routes = data.PreviewContext.Destinations;
-            Func<string, string> route = so => { string value; return routes.TryGetValue(DetackerRouting.ItemKey(so), out value) ? value : "Unknown"; };
+            Func<string, string> route = so => { string value; return routes != null && routes.TryGetValue(DetackerRouting.ItemKey(so), out value) && !string.IsNullOrWhiteSpace(value) ? value : "Unknown"; };
             return await _unitOfWork.ExecuteAsync(_source, async (connection, transaction, cancellation) =>
             {
                 await _user.RevalidateAsync(connection, transaction, cancellation).ConfigureAwait(false);
@@ -96,7 +109,20 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                         throw new InvalidDataException("Destination interlock storage is unavailable. Apply the supplied 001_BasketReadyReceipts.sql before publishing.");
                     }
                 }
-                if (first != null)
+                if (first != null && first.Id <= 0)
+                {
+                    using (var command = Command(connection, transaction,
+                        "SELECT CASE WHEN ISNULL((SELECT TOP(1) CONCAT(SONUM,'-',SOITEMNUM,'-',LOT) FROM [SAE01PRESS0" + press
+                        + "].[apex].[dbo].[SAW_JOB] WHERE START_DT IS NOT NULL AND STOP_DT IS NULL ORDER BY START_DT DESC),'')=@so THEN 1 ELSE 0 END", press))
+                    {
+                        command.Parameters.Add("@so", SqlDbType.VarChar, 80).Value = first.So;
+                        if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false)) != 1)
+                        {
+                            throw new EditConflictException("The active saw order changed during destination checking. Refresh production.");
+                        }
+                    }
+                }
+                if (first != null && first.Id > 0)
                 {
                     using (var command = Command(connection, transaction,
                         "SELECT COUNT(*) FROM dbo.epicsProduction2 WITH(UPDLOCK,HOLDLOCK) WHERE tid=@id AND pressNum=@press AND status=0 AND LTRIM(RTRIM(soNum))=@so AND productionOrder=@sequence"
@@ -139,12 +165,12 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                 }
                 stable &= count == 1;
                 DestinationChangeState state = null;
-                using (var command = Command(connection, transaction, "SELECT BasketId,BasketNumber,FillGeneration,ItemKey,Destination,Held FROM dbo.WpfDestinationChangeState WITH(UPDLOCK,HOLDLOCK) WHERE PressNumber=@press", press))
+                using (var command = Command(connection, transaction, "SELECT BasketId,BasketNumber,FillGeneration,ItemKey,Destination,Held,StartConfirmed FROM dbo.WpfDestinationChangeState WITH(UPDLOCK,HOLDLOCK) WHERE PressNumber=@press", press))
                 using (var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false))
                 {
                     if (await reader.ReadAsync(cancellation).ConfigureAwait(false))
                     {
-                        state = new DestinationChangeState { BasketId = reader.GetInt32(0), BasketNumber = reader.GetInt32(1), FillGeneration = reader.GetInt32(2), Item = reader.GetString(3), Destination = reader.GetString(4), Held = reader.GetBoolean(5) };
+                        state = new DestinationChangeState { BasketId = reader.GetInt32(0), BasketNumber = reader.GetInt32(1), FillGeneration = reader.GetInt32(2), Item = reader.GetString(3), Destination = reader.GetString(4), Held = reader.GetBoolean(5), StartConfirmed = reader.GetBoolean(6) };
                     }
                 }
                 bool exists = state != null;
@@ -158,16 +184,12 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                     var profile = recorded?.Profiles.LastOrDefault(p => p.Quantity > 0);
                     string so = profile?.So ?? first?.So ?? "";
                     state = new DestinationChangeState { BasketId = basketId, BasketNumber = number, FillGeneration = generation, Item = DestinationChangeHold.ItemIdentity(so), Destination = route(so) };
-                    if (recorded != null && recorded.Profiles.Where(p => p.Quantity > 0).Any(p => !DestinationChangeHold.SameRoute(state.Item, state.Destination, DestinationChangeHold.ItemIdentity(p.So), route(p.So))))
-                    {
-                        state.Held = true;
-                    }
                 }
                 var status = DestinationChangeHold.Evaluate(state, basketId, number, generation, stable,
-                    DestinationChangeHold.ItemIdentity(first?.So), first == null ? state.Destination : route(first.So));
+                    DestinationChangeHold.ItemIdentity(first?.So), first == null ? state.Destination : route(first.So), first != null);
                 using (var command = Command(connection, transaction, exists
-                    ? "UPDATE dbo.WpfDestinationChangeState SET BasketId=@basket,BasketNumber=@number,FillGeneration=@generation,ItemKey=@item,Destination=@destination,Held=@held,UpdatedAtUtc=SYSUTCDATETIME() WHERE PressNumber=@press"
-                    : "INSERT dbo.WpfDestinationChangeState(PressNumber,BasketId,BasketNumber,FillGeneration,ItemKey,Destination,Held) VALUES(@press,@basket,@number,@generation,@item,@destination,@held)", press))
+                    ? "UPDATE dbo.WpfDestinationChangeState SET BasketId=@basket,BasketNumber=@number,FillGeneration=@generation,ItemKey=@item,Destination=@destination,Held=@held,StartConfirmed=@confirmed,UpdatedAtUtc=SYSUTCDATETIME() WHERE PressNumber=@press"
+                    : "INSERT dbo.WpfDestinationChangeState(PressNumber,BasketId,BasketNumber,FillGeneration,ItemKey,Destination,Held,StartConfirmed) VALUES(@press,@basket,@number,@generation,@item,@destination,@held,@confirmed)", press))
                 {
                     command.Parameters.Add("@basket", SqlDbType.Int).Value = state.BasketId;
                     command.Parameters.Add("@number", SqlDbType.Int).Value = state.BasketNumber;
@@ -175,6 +197,7 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                     command.Parameters.Add("@item", SqlDbType.VarChar, 80).Value = state.Item;
                     command.Parameters.Add("@destination", SqlDbType.VarChar, 10).Value = state.Destination;
                     command.Parameters.Add("@held", SqlDbType.Bit).Value = state.Held;
+                    command.Parameters.Add("@confirmed", SqlDbType.Bit).Value = state.StartConfirmed;
                     await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
                 }
                 return status;
@@ -243,7 +266,7 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                     destination = reader.GetString(1);
                 }
             }
-            if (item == null || item.Length == 0)
+            if (item == null || item.Length == 0 || item == DestinationChangeHold.ItemIdentity(nextSo))
             {
                 return;
             }
@@ -270,6 +293,10 @@ ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.WpfDesti
                         }
                     }
                 }
+            }
+            if (destination == "Unknown" || nextRoute == "Unknown")
+            {
+                throw new InvalidDataException("Destination information is unavailable. Refresh the order's destination before starting it.");
             }
             if (!DestinationChangeHold.SameRoute(item, destination, DestinationChangeHold.ItemIdentity(nextSo), nextRoute))
             {

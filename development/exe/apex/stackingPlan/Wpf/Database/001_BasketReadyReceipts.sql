@@ -21,4 +21,6 @@ IF OBJECT_ID('dbo.WpfDestinationChangeState','U') IS NULL
  CREATE TABLE dbo.WpfDestinationChangeState(
  PressNumber int NOT NULL PRIMARY KEY, BasketId int NOT NULL, BasketNumber int NOT NULL,
  FillGeneration int NOT NULL, ItemKey varchar(80) NOT NULL, Destination varchar(10) NOT NULL,
- Held bit NOT NULL, UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+ Held bit NOT NULL, StartConfirmed bit NOT NULL DEFAULT(0), UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+IF COL_LENGTH('dbo.WpfDestinationChangeState','StartConfirmed') IS NULL
+ ALTER TABLE dbo.WpfDestinationChangeState ADD StartConfirmed bit NOT NULL DEFAULT(0);

@@ -153,20 +153,36 @@ namespace ApexStackPlan.Wpf
             string section = "";
             List<Pair> entity = null;
             List<Pair> polyline = null;
+            bool spatialPolyline = false;
+            double? polylineZ = null;
             Action<List<Pair>> flush = current =>
             {
                 string type = current[0].Value;
                 if (type == "POLYLINE")
                 {
-                    if (((int)Get(current, 70) & (8 | 16 | 64)) != 0)
+                    if (polyline != null) { throw new InvalidDataException("DXF polyline has no closing sequence."); }
+                    int flags = (int)Get(current, 70);
+                    spatialPolyline = (flags & 8) != 0;
+                    polylineZ = null;
+                    if ((flags & (16 | 64)) != 0 || (spatialPolyline && (flags & (2 | 4)) != 0))
                     {
-                        throw new NotSupportedException("3D DXF polylines are not profile outlines.");
+                        throw new NotSupportedException("DXF meshes and fitted 3D polylines are not profile outlines.");
                     }
 
                     polyline = current.Where(pair => pair.Code == 0 || pair.Code == 70 || pair.Code == 67 || pair.Code == 230).ToList();
                 }
                 else if (type == "VERTEX" && polyline != null)
                 {
+                    if (spatialPolyline)
+                    {
+                        double z = Get(current, 30);
+                        if ((polylineZ.HasValue && Math.Abs(z - polylineZ.Value) > 0.000001)
+                            || ((int)Get(current, 70) & (64 | 128)) != 0 || Math.Abs(Get(current, 42)) > 0.000000001)
+                        {
+                            throw new NotSupportedException("Only straight 3D polyline vertices in one XY-parallel plane are supported.");
+                        }
+                        polylineZ = polylineZ ?? z;
+                    }
                     polyline.Add(new Pair(10, Get(current, 10).ToString("R", CultureInfo.InvariantCulture)));
                     polyline.Add(new Pair(20, Get(current, 20).ToString("R", CultureInfo.InvariantCulture)));
                     polyline.Add(new Pair(42, Get(current, 42).ToString("R", CultureInfo.InvariantCulture)));
@@ -176,7 +192,8 @@ namespace ApexStackPlan.Wpf
                     if (Get(polyline, 67) != 1)
                     {
                         var shape = Polyline(polyline);
-                        if (Get(polyline, 230, 1) < 0)
+                        // 3D polyline vertices are already world coordinates; 2D vertices use OCS.
+                        if (!spatialPolyline && Get(polyline, 230, 1) < 0)
                         {
                             shape.Transform = new ScaleTransform(-1, 1);
                         }

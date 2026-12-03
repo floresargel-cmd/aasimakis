@@ -9,9 +9,9 @@ namespace ApexStackPlan.Wpf
 {
     internal static class LegacyProductionRules
     {
-        internal static bool IsDouble(int code)
+        internal static bool IsDouble(int code, int lengthMm)
         {
-            return code != 1;
+            return code == 2 || (code != 1 && lengthMm < 3352.8);
         }
         internal static int Product(int count, int multiplier)
         {

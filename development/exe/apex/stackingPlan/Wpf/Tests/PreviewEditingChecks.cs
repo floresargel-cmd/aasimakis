@@ -126,6 +126,37 @@ namespace ApexStackPlan.Wpf
                 catch (OperationCanceledException) { stopped = true; }
                 cancelled.Dispose();
                 Check(stopped, "Cancelled preview calculation must not finish.");
+                using (var switchCancellation = new CancellationTokenSource())
+                using (var started = new ManualResetEventSlim())
+                using (var release = new ManualResetEventSlim())
+                {
+                    var calculation = LiveProductionRepository.RunCalculationAsync(() =>
+                    {
+                        started.Set();
+                        release.Wait();
+                        // Cancel at the same recorded-basket checkpoint shown by the debugger.
+                        return NestedRecordedLayout.Build(context.Layers, context.CapturedAt,
+                            new Dictionary<int, ProfileDrawing>(), context.Rules, switchCancellation.Token);
+                    }, switchCancellation.Token);
+                    try
+                    {
+                        Check(await Task.Run(() => started.Wait(TimeSpan.FromSeconds(10))), "Layout worker did not start.");
+                        switchCancellation.Cancel();
+                        release.Set();
+                        bool cancelledInFlight = false;
+                        try { await calculation; }
+                        catch (OperationCanceledException) { cancelledInFlight = true; }
+                        Check(cancelledInFlight && calculation.IsCanceled && !calculation.IsFaulted,
+                            "Press-switch cancellation must produce a cancelled task, not a failed worker or partial layout.");
+                    }
+                    finally { release.Set(); }
+                }
+                var failedCalculation = LiveProductionRepository.RunCalculationAsync<int>(
+                    () => { throw new InvalidDataException("Calculation failure fixture"); }, CancellationToken.None);
+                bool failed = false;
+                try { await failedCalculation; }
+                catch (InvalidDataException) { failed = true; }
+                Check(failed && failedCalculation.IsFaulted, "Real calculation errors must still propagate as failures.");
                 await ProductionDetailsChecks.VerifyHostAsync(window, baseline, imagePath);
                 editor.Close();
                 window.Close();
