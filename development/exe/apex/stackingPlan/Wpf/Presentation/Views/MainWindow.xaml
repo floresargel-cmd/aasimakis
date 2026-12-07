@@ -58,9 +58,8 @@
    </Grid>
   </Border>
   <Border Grid.Row="1" Margin="0,0,0,6">
-   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 
-    <Border x:Name="DestinationHoldBanner" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#FFF0D5" BorderBrush="#A85A00" BorderThickness="2" Padding="12,9" Margin="0,7,0,0"><TextBlock x:Name="DestinationHoldText" TextWrapping="Wrap" FontWeight="Bold" Foreground="#783E00"/></Border>
     <Border x:Name="AlertBanner" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#FFF0ED" BorderBrush="#C93228" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,7,0,0"><TextBlock x:Name="AlertBannerText" TextWrapping="Wrap" Foreground="#A21F18" FontWeight="SemiBold" Text="{Binding AlertBannerTextText}"/></Border>
    </Grid>
   </Border>

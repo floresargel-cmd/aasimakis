@@ -183,8 +183,7 @@ namespace ApexStackPlan.Wpf
                 "Automatic hold release must not create a Ready confirmation.");
             // UI rendering never opens a connection or dismisses the persisted hold.
             var window = new MainWindow();
-            window.DestinationHoldText.Text = status.Message;
-            window.DestinationHoldBanner.Visibility = System.Windows.Visibility.Visible;
+            Check(window.FindName("DestinationHoldBanner") == null, "Destination conflicts must use a dialog rather than a persistent banner.");
             App.RenderContent((System.Windows.FrameworkElement)window.Content, 1500, 950, Path.Combine(Path.GetTempPath(), "apex-destination-hold.png"));
             window.Close();
             data.HasPreviewEdits = true;

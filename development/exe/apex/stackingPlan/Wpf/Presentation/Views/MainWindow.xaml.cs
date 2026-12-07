@@ -80,13 +80,17 @@ namespace ApexStackPlan.Wpf
                 {
                     equipmentWindow?.HoldForDestination(status.Message);
                 }
-                DestinationHoldText.Text = status.Message;
-                DestinationHoldBanner.Visibility = status.Blocked && (status.RequiredBasketNumber > 0 || startingOrder) ? Visibility.Visible : Visibility.Collapsed;
-                if (status.Blocked && prompt && status.PromptKey.Length > 0 && _destinationPromptKey != press + "/" + status.PromptKey)
+                if (!status.Blocked)
+                {
+                    _destinationPromptKey = "";
+                }
+                // Notify once per conflict, including conflicts first detected while publishing.
+                if (status.Blocked && (prompt || startingOrder) && status.PromptKey.Length > 0
+                    && _destinationPromptKey != press + "/" + status.PromptKey)
                 {
                     _destinationPromptKey = press + "/" + status.PromptKey;
-                    MessageBox.Show(this, status.Message + "\n\nChange the physical basket. No Ready confirmation is required. WPF detects the replacement automatically and continues previously active automatic production.",
-                        "Destination change - change basket", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, "Two destinations cannot share the same basket.\n\n" + status.Message,
+                        "Destination conflict - change basket", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
             return status;
@@ -717,7 +721,6 @@ namespace ApexStackPlan.Wpf
             displayedLive = null;
             _destinationHold = null;
             _destinationPromptKey = "";
-            DestinationHoldBanner.Visibility = Visibility.Collapsed;
             FutureViewButton.IsEnabled = false;
             RecordedViewButton.IsEnabled = false;
             FutureViewButton.IsChecked = true;

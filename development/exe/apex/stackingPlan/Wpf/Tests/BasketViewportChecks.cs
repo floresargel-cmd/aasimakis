@@ -88,14 +88,13 @@ namespace ApexStackPlan.Wpf
                     Check(footer.Y + window.EquipmentStatusButton.ActualHeight <= size.Height,
                         "Operator layout clipped the bottom status controls.");
                 }
-                window.DestinationHoldBanner.Visibility = Visibility.Visible;
-                window.DestinationHoldText.Text = "Destination change: replace the physical basket before automatic production continues.";
+                Check(window.FindName("DestinationHoldBanner") == null, "Destination conflicts must not occupy basket layout space.");
                 window.AlertBanner.Visibility = Visibility.Visible;
                 window.ViewModel.AlertBannerTextText = "ERROR · Production refresh is unavailable; displayed data may be stale.";
                 App.RenderContent((FrameworkElement)window.Content, 1067, 590, path + ".operator-alerts.png");
                 Check(defaultViewport.ViewportHeight >= 150 && defaultViewport.ScrollableHeight < 1,
-                    "Operator alerts and destination holds displaced the basket out of view.");
-                window.DestinationHoldBanner.Visibility = window.AlertBanner.Visibility = Visibility.Collapsed;
+                    "Operator alerts displaced the basket out of view.");
+                window.AlertBanner.Visibility = Visibility.Collapsed;
                 profile.Quantity = profile.DrawnPieces = int.MaxValue;
                 profile.CombNumber = 13;
                 defaultDrawing.Basket = basket;
