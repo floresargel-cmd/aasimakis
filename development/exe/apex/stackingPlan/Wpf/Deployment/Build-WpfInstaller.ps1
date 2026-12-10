@@ -31,16 +31,18 @@ if (!$SkipAppBuild) {
 }
 $build = [IO.Path]::GetFullPath((Join-Path $source ('..\..\..\#builds\ApexStackPlan.Wpf\'+$Configuration)))
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $build 'ApexStackPlan.Wpf.exe')).FileVersion
-if ($version -ne '6.3.9.0') { throw 'Installer and application versions differ. Update the package version and product identity together.' }
+$assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $build 'ApexStackPlan.Wpf.exe')).Version
+if ($version -ne $assemblyVersion.ToString() -or $assemblyVersion.Revision -ne 0) { throw 'Application assembly and file versions must match and use a zero revision.' }
+$productVersion = $assemblyVersion.ToString(3)
 $output=Join-Path $source ('Installer\StackingPlanAppInstaller\'+$Configuration)
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $object=Join-Path $output 'ApexStackPlan.Wpf.wixobj'
 $msi=Join-Path $output 'ApexStackPlan.Wpf.msi'
-& (Join-Path $tools 'candle.exe') -nologo -arch x86 -ext (Join-Path $tools 'WixUtilExtension.dll') ('-dBuildDirectory='+$build) ('-dSourceDirectory='+$source) -out $object (Join-Path $source 'Installer\Wpf\Package.wxs')
+& (Join-Path $tools 'candle.exe') -nologo -arch x86 -ext (Join-Path $tools 'WixUtilExtension.dll') ('-dBuildDirectory='+$build) ('-dSourceDirectory='+$source) ('-dProductVersion='+$productVersion) -out $object (Join-Path $source 'Installer\Wpf\Package.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 & (Join-Path $tools 'light.exe') -nologo -ext (Join-Path $tools 'WixUIExtension.dll') -ext (Join-Path $tools 'WixUtilExtension.dll') -out $msi $object
 if ($LASTEXITCODE -ne 0) { throw 'Installer linking or Windows Installer validation failed.' }
-& (Join-Path $PSScriptRoot 'Test-WpfInstaller.ps1') -PackagePath $msi
+& (Join-Path $PSScriptRoot 'Test-WpfInstaller.ps1') -PackagePath $msi -ExpectedVersion $productVersion
 $bootstrapper=Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\ClickOnce Bootstrapper'
 & $msbuild (Join-Path $PSScriptRoot 'Bootstrapper.proj') ('/p:PackageDirectory='+$output) ('/p:BootstrapperDirectory='+$bootstrapper) /nologo /v:minimal
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $output 'setup.exe'))) { throw '.NET prerequisite bootstrapper build failed.' }

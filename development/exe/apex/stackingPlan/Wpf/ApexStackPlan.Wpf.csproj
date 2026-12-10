@@ -18,6 +18,7 @@
     <WarningLevel>4</WarningLevel>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <BuildWpfInstaller Condition="'$(BuildWpfInstaller)' == '' And '$(Configuration)' == 'Release'">true</BuildWpfInstaller>
+    <DisableFastUpToDateCheck Condition="'$(Configuration)' == 'Release'">true</DisableFastUpToDateCheck>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
     <OutputPath>..\..\..\..\#builds\ApexStackPlan.Wpf\Debug\</OutputPath>
@@ -67,6 +68,8 @@
     <Compile Include="Infrastructure\Data\EquipmentAuthorizationService.cs" />
     <Compile Include="Infrastructure\Data\LegacyProductionProjection.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <None Include="Version.txt" />
+    <None Include="Deployment\Set-BuildVersion.ps1" />
     <Compile Include="Tests\DeploymentChecks.cs" />
     <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Xml" /><Reference Include="System.Data" />
     <Reference Include="System.Transactions" />
@@ -161,6 +164,17 @@
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tests\Test-Architecture.ps1&quot; -ProjectDirectory &quot;$(MSBuildProjectDirectory)&quot;" />
   </Target>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- WPF's temporary markup project reuses the generated Compile item; only the real project reserves a version. -->
+  <Target Name="PrepareBuildVersion" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' And '$(MSBuildProjectName)' == 'ApexStackPlan.Wpf'">
+    <PropertyGroup>
+      <_IncrementBuildVersion Condition="'$(Configuration)' == 'Release'">-Increment</_IncrementBuildVersion>
+    </PropertyGroup>
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Deployment\Set-BuildVersion.ps1&quot; -VersionPath &quot;$(MSBuildProjectDirectory)\Version.txt&quot; -AssemblyInfoPath &quot;$(MSBuildProjectDirectory)\$(IntermediateOutputPath)BuildVersion.g.cs&quot; $(_IncrementBuildVersion)" />
+    <ItemGroup>
+      <Compile Include="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)BuildVersion.g.cs" />
+      <FileWrites Include="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)BuildVersion.g.cs" />
+    </ItemGroup>
+  </Target>
   <Target Name="PackageWpfRelease" AfterTargets="Build" Condition="'$(BuildWpfInstaller)' == 'true' And '$(DesignTimeBuild)' != 'true'">
     <Exec Command="powershell.exe -NoProfile -File &quot;$(MSBuildProjectDirectory)\Deployment\Build-WpfInstaller.ps1&quot; -Configuration &quot;$(Configuration)&quot; -SkipAppBuild" />
   </Target>
