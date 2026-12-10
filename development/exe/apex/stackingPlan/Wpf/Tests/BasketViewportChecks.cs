@@ -138,6 +138,51 @@ namespace ApexStackPlan.Wpf
             }
             finally { window.Close(); }
             VerifyPressDisplays(path);
+            VerifyDenseLabels(path);
+        }
+        private static void VerifyDenseLabels(string path)
+        {
+            var basket = new BasketSnapshot { Number = 15, IsPlanned = true, WeightAvailable = true,
+                LayoutRules = new LayoutRules(), Profiles = new List<ProfileSnapshot>(), LayoutLayers = new List<LayerPlacement>() };
+            for (int layer = 1; layer <= 11; layer++)
+            {
+                double bottom = 130 + (layer - 1) * 28;
+                basket.Profiles.Add(new ProfileSnapshot { So = "dense-label-fixture", Die = 101, Layer = layer, CombNumber = layer,
+                    Quantity = 28, DrawnPieces = 30, Color = "#0099DD", IsProfileOutline = true,
+                    Outline = new RectangleGeometry(new Rect(-550, bottom, 1100, 20)) });
+                basket.LayoutLayers.Add(new LayerPlacement { Layer = layer, BaseHeight = bottom - 19.2, ProfileWeightKg = 177.5 });
+            }
+            var plan = new PlanSnapshot { SchemaVersion = 1, CapturedAt = "Dense layer labels", Baskets = new List<BasketSnapshot> { basket } };
+            plan.Validate();
+            var drawing = new BasketDrawing { Basket = basket };
+            double smallFont = 0;
+            foreach (int height in new[] { 220, 500 })
+            {
+                App.RenderContent(drawing, 950, height, path + ".dense-labels-" + height + ".png");
+                Check(drawing.LayerAnnotations.Count == 11, "Automatic font sizing must retain all eleven layer labels.");
+                foreach (var label in drawing.LayerAnnotations)
+                {
+                    Check(label.QuantityText.StartsWith("L" + label.Layer + " · ") && !label.QuantityText.Contains("/ C"),
+                        "Layer captions must retain layer/quantity information and omit C1, C2, etc.");
+                    Check(Math.Abs(label.QuantityBounds.Top + label.QuantityBounds.Height / 2 - label.AnchorY) < 0.1
+                        && Math.Abs(label.WeightBounds.Top + label.WeightBounds.Height / 2 - label.AnchorY) < 0.1,
+                        "Quantity and weight labels must stay level with the corresponding layer instead of fanning outward.");
+                    Check(label.QuantityBounds.Left >= 0 && label.WeightBounds.Right <= drawing.ActualWidth,
+                        "Automatically sized layer labels must fit the drawing's side margins.");
+                }
+                for (int i = 1; i < drawing.LayerAnnotations.Count; i++)
+                {
+                    Check(!drawing.LayerAnnotations[i - 1].QuantityBounds.IntersectsWith(drawing.LayerAnnotations[i].QuantityBounds)
+                        && !drawing.LayerAnnotations[i - 1].WeightBounds.IntersectsWith(drawing.LayerAnnotations[i].WeightBounds),
+                        "Automatically sized labels must not overlap on a short viewport.");
+                }
+                if (height == 220)
+                {
+                    smallFont = drawing.LayerAnnotations[0].FontSize;
+                    Check(smallFont < 12, "A dense short basket must reduce the annotation font automatically.");
+                }
+                else { Check(drawing.LayerAnnotations[0].FontSize > smallFont, "Labels must grow again when the drawing has more space."); }
+            }
         }
         private static void VerifyPressDisplays(string path)
         {

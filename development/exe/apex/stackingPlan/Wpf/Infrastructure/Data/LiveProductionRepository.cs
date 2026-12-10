@@ -50,6 +50,22 @@ namespace ApexStackPlan.Wpf
         {
             get; set;
         }
+        public bool IsCurrentJob { get; set; }
+        public int? SawRequired { get; set; }
+        public int Excess { get { return Math.Max(0, Stacked - (SawRequired ?? Required)); } }
+        public string CurrentJobSummary { get { return IsCurrentJob ? "Current saw job" : ""; } }
+        public string ExcessSummary
+        {
+            get
+            {
+                return IsSnapshot ? "" : SawRequired.HasValue
+                    ? string.Format("Saw target {0:N0} pcs · Excess {1:N0} pcs", SawRequired.Value, Excess)
+                    : string.Format("Excess {0:N0} pcs above required quantity", Excess);
+            }
+        }
+        public int? RecordedBasketNumber { get; set; }
+        public bool HasRecordedBasket { get { return RecordedBasketNumber.HasValue; } }
+        public string RecordedBasketCaption { get { return "Show recorded basket " + RecordedBasketNumber; } }
         public double LinearDensity
         {
             get; set;
@@ -283,6 +299,68 @@ namespace ApexStackPlan.Wpf
             drawings = new DxfProfileStore(settings.DrawingDirectory, settings.ArcAngleForLine);
         }
 
+        internal static readonly string QueueSql = @"
+WITH source AS (
+ SELECT ep.*," + LegacyProductionProjection.QuantitySql + @" requiredQty,ISNULL(stacked.totalPcs,0) stackedQty
+ FROM dbo.epicsProduction2 ep
+ OUTER APPLY (SELECT TOP(1) sid.RunPc FROM Epics.foy.SOItemDept sid
+ WHERE sid.SONum=TRY_CONVERT(int,PARSENAME(REPLACE(LTRIM(RTRIM(ep.soNum)),'-','.'),3))
+ AND sid.SOItemNum=TRY_CONVERT(int,PARSENAME(REPLACE(LTRIM(RTRIM(ep.soNum)),'-','.'),2)) AND sid.deptNum='ORDER') src
+ OUTER APPLY (SELECT SUM(total_pcs) totalPcs FROM dbo.LayerSummary WHERE sonum=ep.soNum) stacked
+ WHERE ep.pressNum=@press AND (ep.status=0 OR (@currentJob<>'' AND LTRIM(RTRIM(ep.soNum))=@currentJob))
+ AND (@currentJob='' OR LTRIM(RTRIM(ep.soNum))=@currentJob OR ep.productionOrder>=ISNULL((SELECT TOP(1) productionOrder FROM dbo.epicsProduction2 WHERE pressNum=@press AND LTRIM(RTRIM(soNum))=@currentJob ORDER BY productionOrder),ep.productionOrder))
+), queue AS (
+ SELECT *,ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(soNum)),die,pressNum ORDER BY productionOrder,tid) rn
+ FROM source WHERE stackedQty<requiredQty OR (@currentJob<>'' AND LTRIM(RTRIM(soNum))=@currentJob)
+)
+SELECT TOP (@queueLimit) q.tid,q.productionOrder,q.soNum,q.die,q.temper,q.length,q.requiredQty,q.stackedQty,
+ q.linearDencity,q.doubleLength,q.onNextBasket,q.onNextLayer,0,q.totalQuantity,q.quantityInBaskets,q.isVirtual,q.status,q.doubleLength,q.profileSpacing,q.inComb
+FROM queue q
+WHERE q.rn=1 ORDER BY CASE WHEN LTRIM(RTRIM(q.soNum))=@currentJob THEN 0 ELSE 1 END,q.productionOrder,q.tid;";
+
+        internal const string RecordedSql = @"
+
+WITH limitedRecent AS (
+ SELECT TOP (@basketLimit) basket_id,MAX(id) lastId
+ FROM dbo.LayerSummary WHERE pressnum=@press AND basket_id>0
+ GROUP BY basket_id ORDER BY MAX(id) DESC
+), activeBasket AS (
+ SELECT TOP(1) basket_id FROM dbo.LayerSummary
+ WHERE pressnum=@press AND LTRIM(RTRIM(sonum))=@currentJob AND basket_id>0
+ ORDER BY id DESC
+), recent AS (
+ SELECT basket_id,lastId FROM limitedRecent
+ UNION
+ SELECT s.basket_id,MAX(s.id) FROM dbo.LayerSummary s INNER JOIN activeBasket a ON a.basket_id=s.basket_id
+ WHERE s.pressnum=@press GROUP BY s.basket_id
+), cycleStart AS (
+ SELECT s.basket_id,MAX(s.[layer]) firstLayer
+ FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
+ WHERE s.pressnum=@press AND s.Ln_basket=0
+ GROUP BY s.basket_id
+), latest AS (
+ SELECT s.basket_id,s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,r.lastId,
+ ROW_NUMBER() OVER (PARTITION BY s.basket_id,s.[layer],s.sonum,s.dienumber ORDER BY s.id DESC) rn
+ FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
+ INNER JOIN cycleStart cycle ON s.basket_id=cycle.basket_id AND s.[layer]>=cycle.firstLayer
+ WHERE s.pressnum=@press
+)
+SELECT s.basket_id,s.Ln_basket+1,s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0) FROM latest s
+OUTER APPLY (SELECT TOP(1) doubleLength,length,linearDencity FROM dbo.epicsProduction2 WHERE pressNum=@press AND die=s.dienumber AND LTRIM(RTRIM(soNum))=LTRIM(RTRIM(s.sonum)) ORDER BY tid DESC) ep
+WHERE s.rn=1 AND s.total_pcs>0 AND s.Ln_basket>=0
+ORDER BY s.lastId DESC,s.Ln_basket,s.sonum,s.dienumber;
+
+WITH keys AS (SELECT DISTINCT LTRIM(RTRIM(soNum)) soNum,die FROM dbo.epicsProduction2 WHERE pressNum=@press AND (status=0 OR (@currentJob<>'' AND LTRIM(RTRIM(soNum))=@currentJob))),
+matched AS (
+ SELECT k.soNum,k.die,s.basket_id,s.Ln_basket,s.total_pcs,
+ ROW_NUMBER() OVER(PARTITION BY k.soNum,k.die,s.Ln_basket ORDER BY s.id DESC) rn
+ FROM keys k OUTER APPLY (SELECT TOP(1) basket_id FROM dbo.LayerSummary
+ WHERE pressnum=@press AND LTRIM(RTRIM(sonum))=k.soNum AND dienumber=k.die ORDER BY id DESC) b
+ INNER JOIN dbo.LayerSummary s ON s.basket_id=b.basket_id AND s.pressnum=@press
+ AND LTRIM(RTRIM(s.sonum))=k.soNum AND s.dienumber=k.die
+)
+SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_basket>=0;";
+
         public Task<LiveProductionData> LoadAsync(int press, CancellationToken token)
         {
             return LoadAsync(press, token, new PreviewEdits());
@@ -306,6 +384,7 @@ namespace ApexStackPlan.Wpf
             var rules = settings.LayoutForPress(press);
             EffectivePlanningSettings effective;
             string currentJob = "";
+            int? sawRequired = null;
             using (var connection = new SqlConnection(settings.ConnectionString))
             {
                 await connection.OpenAsync(token).ConfigureAwait(false);
@@ -322,59 +401,35 @@ namespace ApexStackPlan.Wpf
                     }
                     catch (SqlException) { /* Same empty-job fallback used by the legacy queue. */ }
                 }
+                if (!string.IsNullOrWhiteSpace(currentJob))
+                {
+                    using (var command = connection.CreateCommand())
+                    {
+                        command.CommandTimeout = 5;
+                        // Match the processing dashboard's saw target, independently of ERP/billet yield.
+                        command.CommandText = "SELECT TOP(1) PCS_NUM FROM [SAE01PRESS0" + press + "].[APEX].[dbo].[V_WORKORDER] WHERE wo_item=@item AND wo_lot=@lot";
+                        int split = currentJob.LastIndexOf('-'), lot;
+                        if (split > 0 && int.TryParse(currentJob.Substring(split + 1), out lot))
+                        {
+                            command.Parameters.Add("@item", SqlDbType.VarChar, 60).Value = currentJob.Substring(0, split);
+                            command.Parameters.Add("@lot", SqlDbType.Int).Value = lot;
+                            try
+                            {
+                                object value = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
+                                if (value != null && value != DBNull.Value)
+                                {
+                                    int quantity = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+                                    if (quantity >= 0) { sawRequired = quantity; }
+                                }
+                            }
+                            catch (SqlException) { /* Retain the active job even if its saw target is unavailable. */ }
+                        }
+                    }
+                }
                 using (var command = connection.CreateCommand())
                 {
                     command.CommandTimeout = 10;
-                    command.CommandText = @"
-WITH source AS (
- SELECT ep.*," + LegacyProductionProjection.QuantitySql + @" requiredQty,ISNULL(stacked.totalPcs,0) stackedQty
- FROM dbo.epicsProduction2 ep
- OUTER APPLY (SELECT TOP(1) sid.RunPc FROM Epics.foy.SOItemDept sid
- WHERE sid.SONum=TRY_CONVERT(int,PARSENAME(REPLACE(LTRIM(RTRIM(ep.soNum)),'-','.'),3))
- AND sid.SOItemNum=TRY_CONVERT(int,PARSENAME(REPLACE(LTRIM(RTRIM(ep.soNum)),'-','.'),2)) AND sid.deptNum='ORDER') src
- OUTER APPLY (SELECT SUM(total_pcs) totalPcs FROM dbo.LayerSummary WHERE sonum=ep.soNum) stacked
- WHERE ep.pressNum=@press AND ep.status=0
- AND (@currentJob='' OR ep.productionOrder>=ISNULL((SELECT TOP(1) productionOrder FROM dbo.epicsProduction2 WHERE pressNum=@press AND LTRIM(RTRIM(soNum))=@currentJob ORDER BY productionOrder),ep.productionOrder))
-), queue AS (
- SELECT *,ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(soNum)),die,pressNum ORDER BY productionOrder,tid) rn
- FROM source WHERE stackedQty<requiredQty
-)
-SELECT TOP (@queueLimit) q.tid,q.productionOrder,q.soNum,q.die,q.temper,q.length,q.requiredQty,q.stackedQty,
- q.linearDencity,q.doubleLength,q.onNextBasket,q.onNextLayer,0,q.totalQuantity,q.quantityInBaskets,q.isVirtual,q.status,q.doubleLength,q.profileSpacing,q.inComb
-FROM queue q
-WHERE q.rn=1 ORDER BY q.productionOrder,q.tid;
-
-WITH recent AS (
- SELECT TOP (@basketLimit) basket_id,MAX(id) lastId
- FROM dbo.LayerSummary WHERE pressnum=@press AND basket_id>0
- GROUP BY basket_id ORDER BY MAX(id) DESC
-), cycleStart AS (
- SELECT s.basket_id,MAX(s.[layer]) firstLayer
- FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
- WHERE s.pressnum=@press AND s.Ln_basket=0
- GROUP BY s.basket_id
-), latest AS (
- SELECT s.basket_id,s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,r.lastId,
- ROW_NUMBER() OVER (PARTITION BY s.basket_id,s.[layer],s.sonum,s.dienumber ORDER BY s.id DESC) rn
- FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
- INNER JOIN cycleStart cycle ON s.basket_id=cycle.basket_id AND s.[layer]>=cycle.firstLayer
- WHERE s.pressnum=@press
-)
-SELECT s.basket_id,s.Ln_basket+1,s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0) FROM latest s
-OUTER APPLY (SELECT TOP(1) doubleLength,length,linearDencity FROM dbo.epicsProduction2 WHERE pressNum=@press AND die=s.dienumber AND LTRIM(RTRIM(soNum))=LTRIM(RTRIM(s.sonum)) ORDER BY tid DESC) ep
-WHERE s.rn=1 AND s.total_pcs>0 AND s.Ln_basket>=0
-ORDER BY s.lastId DESC,s.Ln_basket,s.sonum,s.dienumber;
-
-WITH keys AS (SELECT DISTINCT LTRIM(RTRIM(soNum)) soNum,die FROM dbo.epicsProduction2 WHERE pressNum=@press AND status=0),
-matched AS (
- SELECT k.soNum,k.die,s.basket_id,s.Ln_basket,s.total_pcs,
- ROW_NUMBER() OVER(PARTITION BY k.soNum,k.die,s.Ln_basket ORDER BY s.id DESC) rn
- FROM keys k OUTER APPLY (SELECT TOP(1) basket_id FROM dbo.LayerSummary
- WHERE pressnum=@press AND LTRIM(RTRIM(sonum))=k.soNum AND dienumber=k.die ORDER BY id DESC) b
- INNER JOIN dbo.LayerSummary s ON s.basket_id=b.basket_id AND s.pressnum=@press
- AND LTRIM(RTRIM(s.sonum))=k.soNum AND s.dienumber=k.die
-)
-SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_basket>=0;";
+                    command.CommandText = QueueSql + RecordedSql;
                     command.Parameters.Add("@press", SqlDbType.Int).Value = press;
                     command.Parameters.Add("@basketLimit", SqlDbType.Int).Value = settings.BasketLimit;
                     command.Parameters.Add("@queueLimit", SqlDbType.Int).Value = effective.SqlLimit;
@@ -386,6 +441,8 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                             var order = new ProductionOrder
                             {
                                 Id = Int(reader, 0),
+                                Press = press,
+                                IsCurrentJob = !string.IsNullOrWhiteSpace(currentJob) && string.Equals(Text(reader, 2).Trim(), currentJob.Trim(), StringComparison.OrdinalIgnoreCase),
                                 Sequence = Int(reader, 1),
                                 So = Text(reader, 2),
                                 Die = Int(reader, 3),
@@ -399,6 +456,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                                 OnNextLayer = Int(reader, 11) != 0,
                                 TemperType = Int(reader, 12)
                             };
+                            if (order.IsCurrentJob) { order.SawRequired = sawRequired; }
                             order.QueueSource = new QueueProductionRow
                             {
                                 Id = order.Id,
@@ -655,6 +713,11 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                 }
                 double drawingSeconds = watch.Elapsed.TotalSeconds;
                 var plan = NestedRecordedLayout.Build(layers, context.CapturedAt, baseline, rules, token);
+                foreach (var order in orders)
+                {
+                    order.RecordedBasketNumber = plan.Baskets.FirstOrDefault(basket => basket.Profiles.Any(
+                        profile => string.Equals(profile.So?.Trim(), order.So?.Trim(), StringComparison.OrdinalIgnoreCase) && profile.Die == order.Die))?.Number;
+                }
                 var seed = edits.Profiles.Count > 0 ? NestedRecordedLayout.Build(layers, context.CapturedAt, outlines, rules, token) : plan;
                 var future = new FutureBasketScheduler(rules).Build(orders, outlines, seed, context.Destinations, context.CapturedAt, token);
                 BasketDisplayLabels.Attach(future.Plan, context.LabelRows ?? layers);

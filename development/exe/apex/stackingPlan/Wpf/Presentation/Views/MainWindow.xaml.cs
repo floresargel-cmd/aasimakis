@@ -22,38 +22,6 @@ namespace ApexStackPlan.Wpf
         private BackgroundProductionWorker productionWorker;
         private DestinationChangeStatus _destinationHold;
         private string _destinationPromptKey = "";
-        private bool _checkingDestinationEvidence;
-        private DateTime _nextDestinationEvidenceCheck;
-
-        private async Task CheckHeldBasketAsync()
-        {
-            if (_checkingDestinationEvidence || _destinationHold?.RequiredBasketNumber <= 0 || _destinationHold == null
-                || liveSession == null || liveSettings == null || operatorUser == null || refreshing || savingEdits || previewBusy
-                || DateTime.UtcNow < _nextDestinationEvidenceCheck)
-            {
-                return;
-            }
-            var session = liveSession;
-            var settings = liveSettings;
-            var user = operatorUser;
-            int press = SelectedPress;
-            _checkingDestinationEvidence = true;
-            _nextDestinationEvidenceCheck = DateTime.UtcNow.AddSeconds(2);
-            try
-            {
-                bool evidence = await new DestinationChangeStore(settings.ConnectionString, settings.TemperConnectionString, user)
-                    .HasReleaseEvidenceAsync(press, session.Token);
-                if (evidence && liveSession == session && liveSettings == settings && operatorUser == user && SelectedPress == press)
-                {
-                    // Normal refresh preserves typed edits. The transactional gate revalidates all evidence.
-                    await RefreshLiveAsync(false, false);
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch { /* Retain the hold when inventory/receipt evidence is unavailable. */ }
-            finally { _checkingDestinationEvidence = false; }
-        }
-
         private async Task<DestinationChangeStatus> CheckDestinationAsync(ProductionConnectionSettings settings, OperatorSession user,
             int press, LiveProductionData data, CancellationToken token, bool prompt, bool startingOrder = false)
         {
@@ -192,7 +160,7 @@ namespace ApexStackPlan.Wpf
             Drawing.ViewReset += (sender, args) => { scrollToBasketLayers = true; };
             _viewModel.OperatorLabelText = "User · Not signed in";
             UpdateRefreshClock();
-            clockTimer.Tick += async (sender, args) => { UpdateRefreshClock(); await CheckHeldBasketAsync(); };
+            clockTimer.Tick += (sender, args) => UpdateRefreshClock();
             clockTimer.Start();
             PreviewKeyDown += async (sender, args) => { var action = OperatorShortcuts.Resolve(args); if (action != OperatorAction.None) { args.Handled = true; if (!args.IsRepeat) { await ExecuteOperatorAction(action); } } };
             Drawing.ProfileSelected += profile => _viewModel.DetailsText = string.Format("SO {0} · Die {1} · Layer {2} · {3} {4}", profile.So, profile.Die, profile.Layer, profile.IsRecorded ? "Recorded pieces" : Drawing.Basket?.IsPlanned == true ? "Planned pieces" : "Drawn profiles", profile.Quantity)
@@ -363,13 +331,27 @@ namespace ApexStackPlan.Wpf
             }
 
             var basket = Baskets.Items.Cast<BasketSnapshot>().FirstOrDefault(item => item.Profiles.Any(profile => profile.So == order.So && profile.Die == order.Die));
+            if (basket == null && order.HasRecordedBasket && displayedLive != null)
+            {
+                SelectLiveView(false);
+                basket = Baskets.Items.Cast<BasketSnapshot>().FirstOrDefault(item => item.Number == order.RecordedBasketNumber);
+            }
             if (basket != null)
             {
                 Baskets.SelectedItem = basket;
             }
 
             _viewModel.DetailsText = string.Format("SO {0} · Die {1} · {2}", order.So, order.Die,
-                order.IsSnapshot ? "Exported snapshot profiles" : string.Format("Required {0:N0} · Stacked {1:N0} · Remaining {2:N0}", order.Required, order.Stacked, order.Remaining));
+                order.IsSnapshot ? "Exported snapshot profiles" : string.Format("Required {0:N0} · Stacked {1:N0} · Remaining {2:N0} · {3}", order.Required, order.Stacked, order.Remaining, order.ExcessSummary));
+        }
+
+        private void ShowOrderRecordedBasket(object sender, RoutedEventArgs e)
+        {
+            var order = (sender as FrameworkElement)?.DataContext as ProductionOrder;
+            if (displayedLive == null || order?.HasRecordedBasket != true) { return; }
+            SelectLiveView(false);
+            ProductionQueue.SelectedItem = order;
+            Baskets.SelectedItem = Baskets.Items.Cast<BasketSnapshot>().FirstOrDefault(basket => basket.Number == order.RecordedBasketNumber);
         }
 
         private void ChoosePress(object sender, RoutedEventArgs e)
@@ -691,13 +673,27 @@ namespace ApexStackPlan.Wpf
 
         internal void DisplayLiveResult(LiveProductionData result, string source, int refreshSeconds)
         {
+            var previousCurrent = displayedLive?.Orders.FirstOrDefault(order => order.IsCurrentJob);
+            var current = result.Orders.FirstOrDefault(order => order.IsCurrentJob);
+            bool showCompletedCurrent = current != null && current.Remaining == 0 && current.HasRecordedBasket
+                && (previousCurrent == null || previousCurrent.So != current.So || previousCurrent.Die != current.Die || previousCurrent.Remaining > 0);
             displayedRefreshSeconds = refreshSeconds;
             QueuePanel.Visibility = Visibility.Visible;
             displayedLive = result;
             liveSource = source;
+            if (showCompletedCurrent)
+            {
+                FutureViewButton.IsChecked = false;
+                RecordedViewButton.IsChecked = true;
+            }
             FutureViewButton.IsEnabled = true;
             RecordedViewButton.IsEnabled = true;
             ShowLiveContent();
+            if (showCompletedCurrent)
+            {
+                ProductionQueue.SelectedItem = current;
+                Baskets.SelectedItem = result.RecordedBaskets.Baskets.FirstOrDefault(basket => basket.Number == current.RecordedBasketNumber);
+            }
             _viewModel.ModeLabelText = result.HasPreviewEdits ? "LOCAL PREVIEW" : "LIVE DATA";
             _viewModel.ConnectionStatusText = string.Format("Updated {0:HH:mm:ss} · {1} scheduled orders · Every {2}s", result.RefreshedAt, result.Orders.Count, refreshSeconds);
             if (result.Future != null && result.Future.UnplannedPieces > 0)
@@ -752,11 +748,11 @@ namespace ApexStackPlan.Wpf
             }
             finally { applyingLiveContent = false; }
             SetQueue(displayedLive.Orders);
-            _viewModel.QueueSubtitleText = "Scheduled production · Press " + SelectedPress;
+            _viewModel.QueueSubtitleText = "Current and scheduled production · Press " + SelectedPress;
             _viewModel.ModeLabelText = offline ? (displayedLive.HasPreviewEdits ? "OFFLINE PREVIEW" : "OFFLINE")
                 : displayedLive.HasPreviewEdits ? "LOCAL PREVIEW" : "LIVE DATA";
             _viewModel.ViewHintText = future ? "Calculated stacking plan · " + (string.IsNullOrEmpty(displayedLive.Future.Notice) ? "Nesting, comb and basket weight limits applied" : displayedLive.Future.Notice)
-                : displayedLive.DrawingSummary + " · Calculated layout · Labels: drawn (recorded) pieces · C = comb";
+                : displayedLive.DrawingSummary + " · Calculated layout · Labels: drawn (recorded) pieces";
             ViewHint.ToolTip = _viewModel.ViewHintText;
             if (future && !string.IsNullOrEmpty(displayedLive.Future.Notice))
             {

@@ -44,6 +44,8 @@ namespace ApexStackPlan.Wpf
         {
             internal int Layer;
             internal double AnchorY;
+            internal double FontSize;
+            internal string QuantityText;
             internal Rect QuantityBounds, WeightBounds;
         }
         internal readonly List<LayerAnnotation> LayerAnnotations = new List<LayerAnnotation>();
@@ -170,6 +172,10 @@ namespace ApexStackPlan.Wpf
 
             return bounds;
         }
+        private static string QuantityLabel(int layer, string quantity)
+        {
+            return string.Format("L{0} · {1} pcs", layer, quantity);
+        }
         private double AnnotationWidth(string text)
         {
             return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).Width;
@@ -186,8 +192,7 @@ namespace ApexStackPlan.Wpf
                 double width = 90;
                 foreach (var group in basket.Profiles.GroupBy(profile => profile.Layer))
                 {
-                    int comb = group.First().CombNumber;
-                    width = Math.Max(width, AnnotationWidth(string.Format("L{0}{1} · {2} pcs", group.Key, comb > 0 ? " / C" + comb : "", BasketDisplayLabels.ForLayer(basket, group.Key).Quantity)));
+                    width = Math.Max(width, AnnotationWidth(QuantityLabel(group.Key, BasketDisplayLabels.ForLayer(basket, group.Key).Quantity)));
                 }
                 return width + 20;
             }
@@ -261,35 +266,50 @@ namespace ApexStackPlan.Wpf
                 return;
             }
 
-            double gap = Math.Min(18, (ActualHeight - 20) / rows.Count);
-            double fontSize = Math.Min(12, Math.Max(4, gap / 1.4));
-            var positions = new double[rows.Count];
-            for (int i = 0; i < rows.Count; i++)
-            {
-                positions[i] = Math.Max(rows[i].Y, i == 0 ? 10 : positions[i - 1] + gap);
-            }
-
-            positions[positions.Length - 1] = Math.Min(positions[positions.Length - 1], ActualHeight - 10);
-            for (int i = positions.Length - 2; i >= 0; i--)
-            {
-                positions[i] = Math.Min(positions[i], positions[i + 1] - gap);
-            }
-
             var guide = new Pen(new SolidColorBrush(Color.FromRgb(154, 171, 186)), 0.7);
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            double height = Math.Min(24, 2 * Math.Min(rows[0].Y - 1, ActualHeight - 1 - rows[rows.Count - 1].Y));
+            for (int i = 1; i < rows.Count; i++)
+            {
+                height = Math.Min(height, rows[i].Y - rows[i - 1].Y - 1.5);
+            }
+            // Keep annotations level with their profiles. Shrink both columns to fit
+            // the closest layer spacing and the available side margins instead of
+            // spreading labels vertically and drawing long diagonal leader lines.
+            double fontSize = 12;
+            foreach (var row in rows)
+            {
+                var display = BasketDisplayLabels.ForLayer(basket, row.Group.Key);
+                var quantity = new FormattedText(QuantityLabel(row.Group.Key, display.Quantity),
+                    CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.Black, dpi);
+                fontSize = Math.Min(fontSize, 12 * Math.Min(Math.Max(0.1, height) / quantity.Height,
+                    Math.Max(1, frame.Left - 20) / Math.Max(1, quantity.Width)));
+                var placement = showWeight ? basket.LayoutLayers.FirstOrDefault(item => item.Layer == row.Group.Key) : null;
+                if (placement != null)
+                {
+                    var weight = new FormattedText(display.Weight ?? (placement.ProfileWeightKg
+                        + placement.Spacers.Count(value => value) * basket.LayoutRules.SpacerWeight).ToString("N1", CultureInfo.CurrentCulture) + " kg",
+                        CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.Black, dpi);
+                    fontSize = Math.Min(fontSize, 12 * Math.Min(Math.Max(0.1, height) / weight.Height,
+                        Math.Max(1, ActualWidth - frame.Right - 20) / Math.Max(1, weight.Width)));
+                }
+            }
+            fontSize = Math.Max(0.1, fontSize);
             for (int i = 0; i < rows.Count; i++)
             {
                 var layer = rows[i].Group;
-                double y = positions[i];
+                double y = rows[i].Y;
                 var display = BasketDisplayLabels.ForLayer(basket, layer.Key);
-                int comb = layer.First().CombNumber;
                 var brush = (Brush)new BrushConverter().ConvertFromString(display.Color);
-                var label = new FormattedText(string.Format("L{0}{1} · {2} pcs", layer.Key, comb > 0 ? " / C" + comb : "", display.Quantity),
+                string quantityText = QuantityLabel(layer.Key, display.Quantity);
+                var label = new FormattedText(quantityText,
                     CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), fontSize, brush, dpi);
                 double x = Math.Max(8, frame.Left - 12 - label.Width);
                 var annotation = new LayerAnnotation
                 {
                     Layer = layer.Key,
+                    FontSize = fontSize,
+                    QuantityText = quantityText,
                     AnchorY = rows[i].Y,
                     QuantityBounds = new Rect(x, y - label.Height / 2, label.Width, label.Height),
                     WeightBounds = Rect.Empty

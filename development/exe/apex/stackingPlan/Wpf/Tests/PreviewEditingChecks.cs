@@ -158,6 +158,7 @@ namespace ApexStackPlan.Wpf
                 catch (InvalidDataException) { failed = true; }
                 Check(failed && failedCalculation.IsFaulted, "Real calculation errors must still propagate as failures.");
                 await ProductionDetailsChecks.VerifyHostAsync(window, baseline, imagePath);
+                await VerifyCompletedCurrentAsync(repository, imagePath);
                 editor.Close();
                 window.Close();
             }
@@ -171,6 +172,50 @@ namespace ApexStackPlan.Wpf
 
                 Directory.Delete(directory, true);
             }
+        }
+
+        private static async Task VerifyCompletedCurrentAsync(LiveProductionRepository repository, string imagePath)
+        {
+            var current = new ProductionOrder { Id = 8, Press = 1, IsCurrentJob = true, So = "97585-1-1", Die = 101,
+                Required = 180, SawRequired = 165, Stacked = 180, LengthMm = 3658, LinearDensity = 0.1 };
+            var next = new ProductionOrder { Id = 9, Press = 1, So = "97589-1-1", Die = 101,
+                Required = 10, LengthMm = 3658, LinearDensity = 0.1 };
+            var context = new ProductionPreviewContext
+            {
+                Orders = new List<ProductionOrder> { current, next },
+                Layers = new[] { 46, 38, 46, 38, 12 }.Select((quantity, index) => new RecordedLayer {
+                    Basket = 86, Layer = index + 1, So = current.So, Die = 101, Quantity = quantity,
+                    LengthMm = 3658, LinearDensity = 0.1 }).ToList(),
+                Metadata = new Dictionary<int, ProfilePreviewSettings> { { 101, new ProfilePreviewSettings() } },
+                Destinations = new Dictionary<string, string> { { "97585-1", "HCA" }, { "97589-1", "HCA" } },
+                Rules = new LayoutRules { LayerWidth = 1100, MaxBasketWeight = 1750 }, CapturedAt = DateTime.Now
+            };
+            var result = await repository.RecalculateAsync(context, new PreviewEdits(), CancellationToken.None);
+            var active = result.Orders[0];
+            Check(active.IsCurrentJob && active.RecordedBasketNumber == 86 && active.Excess == 15 && active.Remaining == 0
+                && active.FuturePlanned == 0 && result.Orders[1].FuturePlanned == 10 && result.Future.UnplannedPieces == 0,
+                "An overproduced active job must retain its basket and saw excess without scheduling its pieces again.");
+            var window = new MainWindow();
+            try
+            {
+                window.DisplayLiveResult(result, "Overproduced current job fixture", 120);
+                Check(window.RecordedViewButton.IsChecked == true && window.Drawing.Basket.Number == 86
+                    && ((ProductionOrder)window.ProductionQueue.SelectedItem).So == current.So,
+                    "The completed current job must initially show its recorded basket.");
+                window.SelectLiveView(true);
+                window.DisplayLiveResult(result, "Refresh fixture", 120);
+                Check(window.FutureViewButton.IsChecked == true, "Refresh must preserve an operator's choice of future view.");
+                window.ProductionQueue.SelectedIndex = 1;
+                window.SelectLiveView(false);
+                window.ProductionQueue.SelectedIndex = 0;
+                App.RenderPreview(window, imagePath + ".overproduced.png");
+                current.SawRequired = null;
+                current.Required = 165;
+                Check(current.Excess == 15 && current.ExcessSummary.Contains("required quantity"), "Unavailable saw targets must use a clearly labeled required-quantity fallback.");
+                current.Stacked = 160;
+                Check(current.Excess == 0 && current.Remaining == 5, "Incomplete quantities must never produce negative excess.");
+            }
+            finally { window.Close(); }
         }
     }
 }

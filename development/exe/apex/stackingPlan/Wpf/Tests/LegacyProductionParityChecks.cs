@@ -156,6 +156,76 @@ UPDATE dbo.users SET needsUpdate=0;");
                 catch (OperationCanceledException) { stopped = true; }
                 Check(stopped, "Cancelled synchronization continued.");
             }
+            await VerifyCurrentJobReadAsync(source);
+        }
+        private static async Task<List<string>> ReadQueueAsync(string source, string currentJob, int limit = 20)
+        {
+            var jobs = new List<string>();
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(LiveProductionRepository.QueueSql.Replace("Epics.foy.SOItemDept", "dbo.ParityErpQuantities"), connection))
+                {
+                    command.Parameters.AddWithValue("@press", 1);
+                    command.Parameters.AddWithValue("@currentJob", currentJob);
+                    command.Parameters.AddWithValue("@queueLimit", limit);
+                    using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync()) { jobs.Add(reader.GetString(2)); }
+                    }
+                }
+            }
+            return jobs;
+        }
+
+        private static async Task VerifyCurrentJobReadAsync(string source)
+        {
+            await Execute(source, @"DELETE dbo.epicsProduction2; DELETE dbo.LayerSummary; DELETE dbo.ParityErpQuantities;
+INSERT dbo.epicsProduction2(soNum,die,pressNum,productionOrder,status,totalQuantity,length,linearDencity)
+VALUES('97585-1-1',6508,1,8,0,165,3658,0.1),('97589-1-1',4865,1,9,0,192,3658,0.1),
+('finished',1,1,10,0,1,3658,0.1),('other-press',2,2,10,0,10,3658,0.1),
+('97585-1-1',6508,1,8,0,165,3658,0.1),('',3,1,11,0,0,3658,0.1);
+INSERT dbo.LayerSummary(pressnum,basket_id,Ln_basket,layer,sonum,dienumber,total_pcs)
+VALUES(1,86,0,1160,'97585-1-1',6508,46),(1,86,1,1161,'97585-1-1',6508,38),
+(1,86,2,1162,'97585-1-1',6508,46),(1,86,3,1163,'97585-1-1',6508,38),
+(1,86,4,1164,'97585-1-1',6508,12),(1,90,0,1165,'finished',1,1);");
+            var jobs = await ReadQueueAsync(source, "97585-1-1");
+            Check(jobs.SequenceEqual(new[] { "97585-1-1", "97589-1-1" }),
+                "An overproduced current job must appear once before future work; finished jobs and other presses must stay excluded.");
+            Check((await ReadQueueAsync(source, "97585-1-1", 1)).Single() == "97585-1-1", "Queue limits must retain the active job.");
+            await Execute(source, "UPDATE dbo.epicsProduction2 SET status=1 WHERE soNum='97585-1-1'");
+            Check((await ReadQueueAsync(source, "97585-1-1")).First() == "97585-1-1", "The active saw job must survive a different stored status.");
+            await Execute(source, "UPDATE dbo.epicsProduction2 SET totalQuantity=180 WHERE soNum='97585-1-1'");
+            Check((await ReadQueueAsync(source, "97585-1-1")).First() == "97585-1-1", "An exactly completed current job must remain visible.");
+            Check((await ReadQueueAsync(source, "")).SequenceEqual(new[] { "97589-1-1" }), "Missing saw data must not retain completed or blank jobs.");
+            Check((await ReadQueueAsync(source, "97589-1-1")).SequenceEqual(new[] { "97589-1-1" }), "Changing current job must release the old completed job.");
+            // The active basket must load even outside the configured recent-basket limit.
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(LiveProductionRepository.RecordedSql, connection))
+                {
+                    command.Parameters.AddWithValue("@press", 1);
+                    command.Parameters.AddWithValue("@currentJob", "97585-1-1");
+                    command.Parameters.AddWithValue("@basketLimit", 1);
+                    using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        int activePieces = 0, activeLayers = 0;
+                        while (await reader.ReadAsync())
+                        {
+                            if (reader.GetInt32(0) == 86) { activePieces += reader.GetInt32(4); activeLayers++; }
+                        }
+                        Check(activePieces == 180 && activeLayers == 5, "The active recorded basket must retain all five layers and 180 pieces beyond the recent-basket limit.");
+                        await reader.NextResultAsync();
+                        int labels = 0;
+                        while (await reader.ReadAsync())
+                        {
+                            if (reader.GetString(2) == "97585-1-1") { labels += reader.GetInt32(4); }
+                        }
+                        Check(labels == 180, "Recorded labels must include the active job even with a different stored status.");
+                    }
+                }
+            }
         }
     }
 }

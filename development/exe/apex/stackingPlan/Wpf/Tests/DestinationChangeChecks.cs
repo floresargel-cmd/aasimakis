@@ -13,82 +13,76 @@ namespace ApexStackPlan.Wpf
     {
         private static void Check(bool value, string message)
         {
-            if (!value)
-            {
-                throw new InvalidDataException(message);
-            }
+            if (!value) { throw new InvalidDataException(message); }
         }
-        private static DestinationChangeState State()
+        private static DestinationChangeState State(int number = 78)
         {
-            return new DestinationChangeState { BasketId = 7, BasketNumber = 115, FillGeneration = 100, Item = "100-1", Destination = "HCA" };
+            return new DestinationChangeState { BasketId = number, BasketNumber = number, FillGeneration = 100,
+                Item = "100-1", Destination = "HCA", Held = true, StartConfirmed = true };
         }
         internal static void Verify()
         {
             Check(DestinationChangeHold.ItemIdentity("virtual-a") != DestinationChangeHold.ItemIdentity("virtual-b")
-                && DestinationChangeHold.ItemIdentity("100-1-2") == "100-1", "Unparseable/virtual SO identities must not collapse together.");
+                && DestinationChangeHold.ItemIdentity("100-1-2") == "100-1", "Order identity normalization");
             var state = State();
-            Check(!DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "200-1", "HCA").Blocked, "Same destination should continue.");
+            Check(DestinationChangeHold.EvaluatePlan(state, 78, "100-1", "HCA", "200-1", "HCB", true).Blocked,
+                "Migrating a legacy hold must preserve it when basket 78 is still the current plan assignment.");
+            var released = DestinationChangeHold.EvaluatePlan(state, 0, "", "Unknown", "200-1", "HCB", true);
+            Check(!released.Blocked && !state.Held && state.BasketNumber == 0 && state.PlanBased,
+                "Basket 78 must not hold a fresh unassigned stacking plan, even if inventory still reports 78.");
             state = State();
-            var hold = DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "200-1", "HCB");
-            Check(hold.Blocked && state.Held && hold.RequiredBasketNumber == 115, "Destination change must latch with old basket identity.");
-            Check(DestinationChangeHold.Evaluate(state, 7, 115, 101, true, "200-1", "HCB").Blocked, "Same physical basket or generation change cannot release hold.");
-            Check(DestinationChangeHold.Evaluate(state, 0, 0, 0, false, "200-1", "HCB").Blocked, "Missing physical basket cannot release hold.");
-            Check(DestinationChangeHold.Evaluate(state, 9, 117, 300, false, "200-1", "HCB").Blocked, "Moving/unverified basket cannot release hold.");
-            Check(DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "100-1", "HCA").Blocked, "Reordering cannot acknowledge a latched hold.");
-            Check(!DestinationChangeHold.Evaluate(state, 9, 117, 300, true, "200-1", "HCB").Blocked && !state.Held && state.BasketId == 9,
-                "Stationary replacement must release hold without Ready confirmation.");
-            state = State();
-            Check(!DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "100-1", "HCB").Blocked, "A route correction on the same order must not pretend a next order started.");
-            state = State();
-            state.Destination = "Unknown";
-            Check(!DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "100-1", "Unknown").Blocked, "Same unknown item may continue.");
-            var unknown = DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "200-1", "Unknown");
-            Check(unknown.Blocked && !state.Held && unknown.PromptKey.Length == 0, "Missing destination data must block publishing without claiming a destination change or basket replacement.");
-            state = State();
-            Check(!DestinationChangeHold.Evaluate(state, 9, 117, 300, true, "", "Unknown").Blocked && state.Item == "",
-                "A verified replacement with an empty queue starts a fresh baseline without requiring Ready.");
-            state = State();
-            Check(!DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "200-1", "HCB", false).Blocked
-                && !state.Held && state.Item == "100-1", "Looking ahead to an unstarted queue order must not establish a destination hold or overwrite the previous order.");
-            state.Held = true;
-            Check(!DestinationChangeHold.Evaluate(state, 7, 115, 100, true, "", "Unknown", false).Blocked && !state.Held,
-                "Unconfirmed look-ahead holds from older versions must not keep an idle workstation blocked.");
-            var data = Data(1, new QueueProductionRow { Id = 1, So = "200-1-1", Press = 1, Sequence = 10 });
+            var missing = DestinationChangeHold.EvaluatePlan(state, 0, "", "Unknown", "200-1", "Unknown", true);
+            Check(missing.Blocked && missing.RequiredBasketNumber == 0 && missing.PromptKey.Length == 0 && !state.Held,
+                "Missing routing must have its own message after releasing a stale basket hold.");
+            state = new DestinationChangeState();
+            for (int number = 84; number <= 86; number++)
+            {
+                Check(!DestinationChangeHold.EvaluatePlan(state, number, "100-1", "HCA", "100-1", "HCA", true).Blocked
+                    && state.BasketNumber == number, "One order must track each assigned basket in the current stacking plan.");
+            }
+            var hold = DestinationChangeHold.EvaluatePlan(state, 86, "100-1", "HCA", "200-1", "HCB", true);
+            Check(hold.Blocked && hold.RequiredBasketNumber == 86 && state.Held, "The destination hold must follow current plan basket 86.");
+            Check(DestinationChangeHold.EvaluatePlan(state, 86, "100-1", "HCA", "200-1", "HCB", true).Blocked,
+                "Refresh must preserve a hold while the plan still continues basket 86.");
+            Check(DestinationChangeHold.EvaluatePlan(state, 86, "100-1", "HCA", "100-1", "HCA", true).Blocked,
+                "Reordering an unchanged assigned basket must not acknowledge a hold.");
+            Check(!DestinationChangeHold.EvaluatePlan(state, 87, "200-1", "HCB", "200-1", "HCB", true).Blocked && !state.Held,
+                "A fresh assigned basket must release the previous plan's hold.");
+            state = new DestinationChangeState { BasketNumber = 86, Item = "100-1", Destination = "HCA" };
+            Check(!DestinationChangeHold.EvaluatePlan(state, 86, "100-1", "HCA", "200-1", "HCB", false).Blocked && !state.Held,
+                "Looking ahead must not latch a hold before an order is active or explicitly requested.");
+            var data = PlanData(1, new QueueProductionRow { Id = 1, So = "200-1-1", Press = 1 }, null, 0, 0);
+            data.Future.Plan.Baskets[0].Number = 1;
+            data.Future.Plan.Baskets[0].ReportedBasketId = 78;
+            Check(DestinationChangeStore.CurrentPlanBasketNumber(data) == 0,
+                "Future basket 1 and historical label basket 78 must not be mistaken for a current assigned basket.");
             data.PreviewContext.CurrentJob = "";
-            Check(DestinationChangeStore.StartedOrder(data) == null, "Connecting, refreshing or changing press must not treat the queue head as active work.");
+            Check(DestinationChangeStore.StartedOrder(data) == null, "A pending queue head is not active work.");
             data.PreviewContext.CurrentJob = "999-1-1";
-            Check(DestinationChangeStore.StartedOrder(data).So == "999-1-1" && DestinationChangeStore.StartedOrder(data).Id == 0,
-                "An active saw order outside the visible queue must be tracked independently from its first pending order.");
-            data.PreviewContext.CurrentJob = "200-1-1";
-            Check(DestinationChangeStore.StartedOrder(data) == data.Orders[0], "The active saw job must select the matching started order.");
-            data.PreviewContext.CurrentJob = "";
-            Check(DestinationChangeStore.StartedOrder(data, true) == data.Orders[0], "An explicit publishing start must still validate the order before commands are sent.");
-            data.Future = new FutureSchedule
-            {
-                Plan = new PlanSnapshot
-                {
-                    Baskets = new List<BasketSnapshot> {
+            Check(DestinationChangeStore.StartedOrder(data).Id == 0, "Active saw orders outside the queue remain independently tracked.");
+            data.Future.Plan.Baskets = new List<BasketSnapshot> {
                 new BasketSnapshot { Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "100-1-1", DrawnPieces = 1 } } },
-                new BasketSnapshot { Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "200-1-1", DrawnPieces = 1 } } } }
-                }
-            };
-            Check(DestinationChangeStore.PublishableBaskets(data).Length == 1, "Different route must not enter PLC bank two.");
+                new BasketSnapshot { Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "200-1-1", DrawnPieces = 1 } } } };
+            data.PreviewContext.Destinations["100-1"] = "HCA";
+            data.PreviewContext.Destinations["200-1"] = "HCB";
+            Check(DestinationChangeStore.PublishableBaskets(data).Length == 1, "Different destinations must stay out of the second PLC command bank.");
             data.PreviewContext.Destinations["200-1"] = "HCA";
-            Check(DestinationChangeStore.PublishableBaskets(data).Length == 2, "Same-route future bank should remain available.");
+            Check(DestinationChangeStore.PublishableBaskets(data).Length == 2, "Same-route future banks remain available.");
         }
-
-        private static LiveProductionData Data(int press, QueueProductionRow row)
+        private static LiveProductionData PlanData(int press, QueueProductionRow active, QueueProductionRow next, int sourceBasket, int stacked)
         {
-            return new LiveProductionData
-            {
-                RefreshedAt = DateTime.Now,
-                Orders = new List<ProductionOrder> { new ProductionOrder { Id = row.Id, So = row.So, Die = row.Die, Press = press, Sequence = row.Sequence, Required = 20, QueueSource = row.Copy() } },
-                RecordedBaskets = new PlanSnapshot
-                {
-                    Baskets = new List<BasketSnapshot> { new BasketSnapshot { Number = 115,
-                    Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "100-1-1", Die = 1101, Quantity = 1, DrawnPieces = 1 } } } }
-                },
-                PreviewContext = new ProductionPreviewContext { Press = press, CurrentJob = row.So, Destinations = new Dictionary<string, string> { { "100-1", "HCA" }, { "200-1", "HCB" } } }
+            var orders = new List<ProductionOrder> { new ProductionOrder { Id = active.Id, So = active.So, Die = active.Die,
+                Press = press, Sequence = active.Sequence, Required = 200, Stacked = stacked, QueueSource = active.Copy() } };
+            if (next != null) { orders.Add(new ProductionOrder { Id = next.Id, So = next.So, Die = next.Die,
+                Press = press, Sequence = next.Sequence, Required = 200, QueueSource = next.Copy() }); }
+            return new LiveProductionData {
+                RefreshedAt = DateTime.Now, Orders = orders,
+                RecordedBaskets = new PlanSnapshot { Baskets = new List<BasketSnapshot>() },
+                Future = new FutureSchedule { Plan = new PlanSnapshot { Baskets = new List<BasketSnapshot> {
+                    new BasketSnapshot { Number = -1, SourceBasketId = sourceBasket, IsPlanned = true, Profiles = new List<ProfileSnapshot>() } } } },
+                PreviewContext = new ProductionPreviewContext { Press = press, CurrentJob = active.So,
+                    Destinations = new Dictionary<string, string> { { DetackerRouting.ItemKey(active.So), "HCA" },
+                        { next == null ? "100-1" : DetackerRouting.ItemKey(next.So), "HCB" } } }
             };
         }
         private static async Task Execute(string source, string sql)
@@ -96,10 +90,7 @@ namespace ApexStackPlan.Wpf
             using (var connection = new SqlConnection(source))
             {
                 await connection.OpenAsync();
-                using (var command = new SqlCommand(sql, connection))
-                {
-                    await command.ExecuteNonQueryAsync();
-                }
+                using (var command = new SqlCommand(sql, connection)) { await command.ExecuteNonQueryAsync(); }
             }
         }
         private static async Task<int> Scalar(string source, string sql)
@@ -107,103 +98,128 @@ namespace ApexStackPlan.Wpf
             using (var connection = new SqlConnection(source))
             {
                 await connection.OpenAsync();
-                using (var command = new SqlCommand(sql, connection))
-                {
-                    return Convert.ToInt32(await command.ExecuteScalarAsync());
-                }
+                using (var command = new SqlCommand(sql, connection)) { return Convert.ToInt32(await command.ExecuteScalarAsync()); }
             }
         }
         internal static async Task VerifyDatabaseAsync(string source, OperatorSession user)
         {
+            var builder = new SqlConnectionStringBuilder(source);
+            Check(builder.DataSource == @"(localdb)\MSSQLLocalDB"
+                && builder.InitialCatalog.StartsWith("ApexStackPlanSaveChecks_", StringComparison.Ordinal), "Destination checks require isolated LocalDB.");
+            await Execute(source, @"CREATE TABLE dbo.WpfDestinationChangeState(
+PressNumber int NOT NULL PRIMARY KEY,BasketId int NOT NULL,BasketNumber int NOT NULL,FillGeneration int NOT NULL,
+ItemKey varchar(80) NOT NULL,Destination varchar(10) NOT NULL,Held bit NOT NULL,UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());");
+            await VerifyPressAsync(source, user, 1);
+            await VerifyPressAsync(source, user, 2);
+        }
+        private static async Task VerifyPressAsync(string source, OperatorSession user, int press)
+        {
             var queue = new ProductionQueueStore(source, user);
-            var row = (await queue.LoadAsync(1, 0)).First(r => r.So == "200-1-1");
-            var data = Data(1, row);
-            await Execute(source, "UPDATE dbo.baskets SET secFilled=900 WHERE pid=7; UPDATE dbo.positions SET basketTableId=7,locked=1,targetNumber=0,targetIndex=0 WHERE posNumber=900; DELETE dbo.WpfBasketReadyReceipts WHERE BasketId=7 AND FillGeneration=900;");
-            // Exercise upgrade from the deployed schema that predates confirmed start tracking.
-            await Execute(source, @"IF OBJECT_ID('dbo.WpfDestinationChangeState','U') IS NULL
- CREATE TABLE dbo.WpfDestinationChangeState(
- PressNumber int NOT NULL PRIMARY KEY, BasketId int NOT NULL, BasketNumber int NOT NULL,
- FillGeneration int NOT NULL, ItemKey varchar(80) NOT NULL, Destination varchar(10) NOT NULL,
- Held bit NOT NULL, UpdatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());");
-            Check(await Scalar(source, "SELECT CASE WHEN COL_LENGTH('dbo.WpfDestinationChangeState','StartConfirmed') IS NULL THEN 1 ELSE 0 END") == 1,
-                "Destination fixture must start with the deployed legacy schema.");
             var store = new DestinationChangeStore(source, source, user);
-            data.PreviewContext.CurrentJob = "";
-            var idle = await store.EvaluateAsync(1, data, CancellationToken.None);
-            Check(!idle.Blocked && await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfDestinationChangeState WHERE Held=1") == 0,
-                "An unstarted next order must not latch a hold during normal monitoring.");
-            await Execute(source, "UPDATE dbo.WpfDestinationChangeState SET Held=1,StartConfirmed=0 WHERE PressNumber=1");
-            Check(!(await store.EvaluateAsync(1, data, CancellationToken.None)).Blocked,
-                "A legacy look-ahead hold must be cleared when no new order has started.");
-            Check(await Scalar(source, "SELECT CASE WHEN COL_LENGTH('dbo.WpfDestinationChangeState','StartConfirmed') IS NOT NULL THEN 1 ELSE 0 END") == 1,
-                "Existing destination state schema was not upgraded.");
-            data.PreviewContext.CurrentJob = row.So;
-            data.PreviewContext.Destinations["200-1"] = "Unknown";
-            var missingRoute = await store.EvaluateAsync(1, data, CancellationToken.None);
-            Check(missingRoute.Blocked && missingRoute.RequiredBasketNumber == 0 && missingRoute.PromptKey.Length == 0
-                && await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfDestinationChangeState WHERE Held=1") == 0,
-                "An active order with unknown routing must not request a physical basket change.");
-            data.PreviewContext.Destinations["200-1"] = "HCB";
-            var status = await store.EvaluateAsync(1, data, CancellationToken.None);
-            Check(status.Blocked && status.RequiredBasketNumber == 115, "Bootstrap from actual recorded basket must hold a different next order.");
-            Check((await new DestinationChangeStore(source, source, user).EvaluateAsync(1, data, CancellationToken.None)).Blocked, "Restart must preserve hold.");
-            var changed = row.Copy();
-            changed.Status = 1;
-            bool denied = false;
+            string firstSo = (8100 + press) + "-1-1", nextSo = (8200 + press) + "-1-1";
+            int position = press == 1 ? 900 : 910;
             try
             {
-                await queue.SaveAsync(row, changed);
-            }
-            catch (InvalidDataException) { denied = true; }
-            Check(denied, "On-press transition must reject a persisted destination hold.");
-            Check(!await store.HasReleaseEvidenceAsync(1, CancellationToken.None), "Same physical basket must remain blocked.");
-            int quantitiesBefore = await Scalar(source, "SELECT ISNULL(SUM(quantityInBaskets),0) FROM dbo.epicsProduction2");
-            int receiptsBefore = await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfBasketReadyReceipts");
-            await Execute(source, "UPDATE dbo.positions SET basketTableId=NULL WHERE posNumber=900");
-            Check(!await store.HasReleaseEvidenceAsync(1, CancellationToken.None), "Empty position cannot release hold.");
-            Check((await store.EvaluateAsync(1, data, CancellationToken.None)).Blocked, "Missing basket must keep the persisted hold.");
-            await Execute(source, "UPDATE dbo.positions SET basketTableId=9,targetNumber=400 WHERE posNumber=900");
-            Check((await store.EvaluateAsync(1, data, CancellationToken.None)).Blocked, "Pending move cannot release hold.");
-            Check(!await store.HasReleaseEvidenceAsync(1, CancellationToken.None), "Background polling must reject moving replacements.");
-            await Execute(source, "UPDATE dbo.positions SET targetNumber=0,locked=2 WHERE posNumber=900");
-            Check(!await store.HasReleaseEvidenceAsync(1, CancellationToken.None), "Locked replacement cannot release hold.");
-            await Execute(source, "UPDATE dbo.positions SET locked=1 WHERE posNumber=900; EXEC sys.sp_rename 'dbo.WpfBasketReadyReceipts','DestinationReceiptBackup'");
-            try
-            {
-                Check(await store.HasReleaseEvidenceAsync(1, CancellationToken.None), "Replacement polling must work without any Ready receipt table.");
-                Check(!(await store.EvaluateAsync(1, data, CancellationToken.None)).Blocked, "Stationary replacement must release persisted hold without Ready.");
+                await Execute(source, $@"INSERT dbo.epicsProduction2(soNum,die,pressNum,productionOrder,status,totalQuantity,quantityInBaskets,length,linearDencity)
+VALUES('{firstSo}',9101,{press},80,0,200,0,3658,0.1),('{nextSo}',9102,{press},81,0,200,0,3658,0.1);
+IF NOT EXISTS(SELECT 1 FROM dbo.baskets WHERE pid=78) INSERT dbo.baskets VALUES(78,78,1,100);
+UPDATE dbo.positions SET basketTableId=78,locked=1,targetNumber=0,targetIndex=0 WHERE posNumber={position};");
+                var rows = await queue.LoadAsync(press, 0);
+                var active = rows.Single(row => row.So == firstSo);
+                var next = rows.Single(row => row.So == nextSo);
+                var data = PlanData(press, active, next, 0, 0);
+                Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked, "An unassigned current plan must not depend on crane position 78.");
+                Check(await Scalar(source, "SELECT CASE WHEN COL_LENGTH('dbo.WpfDestinationChangeState','StartConfirmed') IS NOT NULL AND COL_LENGTH('dbo.WpfDestinationChangeState','PlanBased') IS NOT NULL THEN 1 ELSE 0 END") == 1,
+                    "Existing destination state schema must upgrade for plan-based holds.");
+                await Execute(source, $@"UPDATE dbo.WpfDestinationChangeState SET BasketId=78,BasketNumber=78,FillGeneration=100,
+ItemKey='97494-7',Destination='HCB',Held=1,StartConfirmed=1,PlanBased=0 WHERE PressNumber={press};");
+                // Keep 78 in recorded history and physical inventory; only the CURRENT plan matters.
+                data.RecordedBaskets.Baskets.Add(new BasketSnapshot { Number = 78, Profiles = new List<ProfileSnapshot> {
+                    new ProfileSnapshot { So = "97494-7-1", Die = 9100, Quantity = 10 } } });
+                Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked
+                    && await Scalar(source, $"SELECT COUNT(*) FROM dbo.WpfDestinationChangeState WHERE PressNumber={press} AND Held=0 AND BasketNumber=0 AND PlanBased=1") == 1,
+                    "A confirmed legacy hold on 78 must clear when the current plan is unassigned, despite historical/physical basket 78.");
+                for (int number = 84; number <= 86; number++)
+                {
+                    int stacked = (number - 83) * 40;
+                    await Execute(source, $@"INSERT dbo.LayerSummary(pressnum,basket_id,Ln_basket,layer,sonum,dienumber,total_pcs)
+VALUES({press},{number},0,{number},'{firstSo}',9101,40);
+UPDATE dbo.epicsProduction2 SET quantityInBaskets={stacked} WHERE pressNum={press} AND soNum='{firstSo}';");
+                    active = (await queue.LoadAsync(press, 0)).Single(row => row.So == firstSo);
+                    var recorded = data.RecordedBaskets.Baskets.ToList();
+                    recorded.Add(new BasketSnapshot { Number = number, Profiles = new List<ProfileSnapshot> {
+                        new ProfileSnapshot { So = firstSo, Die = 9101, Quantity = 40, DrawnPieces = 40 } } });
+                    data = PlanData(press, active, next, number, stacked);
+                    data.RecordedBaskets.Baskets = recorded;
+                    Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked
+                        && await Scalar(source, $"SELECT COUNT(*) FROM dbo.WpfDestinationChangeState WHERE PressNumber={press} AND BasketNumber={number} AND Held=0") == 1,
+                        "A multi-basket order must follow the current plan's assigned basket, independently of the crane's unchanged basket 78.");
+                }
+                data.PreviewContext.CurrentJob = nextSo;
+                var hold = await store.EvaluateAsync(press, data, CancellationToken.None);
+                Check(hold.Blocked && hold.RequiredBasketNumber == 86, "The next destination must be blocked while current plan basket 86 is continued.");
+                store = new DestinationChangeStore(source, source, user);
+                Check((await store.EvaluateAsync(press, data, CancellationToken.None)).RequiredBasketNumber == 86, "Restart must preserve a hold belonging to the current plan.");
+                data.Future.Plan.Baskets[0].Number = -2;
+                data.Future.Plan.Baskets[0].ReportedBasketId = 87;
+                Check((await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked, "Tab sequence and historical labels cannot release an assigned current basket.");
+                var started = next.Copy(); started.Status = 1;
+                bool denied = false;
+                try { await queue.SaveAsync(next, started); } catch (InvalidDataException) { denied = true; }
+                Check(denied, "A current-plan destination hold must reject starting the conflicting order.");
+                int quantities = await Scalar(source, "SELECT ISNULL(SUM(quantityInBaskets),0) FROM dbo.epicsProduction2");
+                int receipts = await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfBasketReadyReceipts");
+                // A preview or stale snapshot must not clear the current basket's hold.
+                data.Future.Plan.Baskets[0].SourceBasketId = 0;
+                var future = data.Future;
+                data.Future = null;
+                denied = false;
+                try { await store.EvaluateAsync(press, data, CancellationToken.None); } catch (InvalidDataException) { denied = true; }
+                Check(denied, "Unavailable plans must not be treated as unassigned replacement baskets.");
+                data.Future = future;
+                data.HasPreviewEdits = true;
+                denied = false;
+                try { await store.EvaluateAsync(press, data, CancellationToken.None); } catch (InvalidDataException) { denied = true; }
+                Check(denied, "Preview plans cannot clear persisted holds.");
+                data.HasPreviewEdits = false; data.RefreshedAt = DateTime.Now.AddMinutes(-1);
+                denied = false;
+                try { await store.EvaluateAsync(press, data, CancellationToken.None); } catch (InvalidDataException) { denied = true; }
+                Check(denied && await Scalar(source, $"SELECT COUNT(*) FROM dbo.WpfDestinationChangeState WHERE PressNumber={press} AND Held=1") == 1,
+                    "Stale plans cannot clear persisted holds.");
+                data.RefreshedAt = DateTime.Now;
+                data.PreviewContext.Destinations[DetackerRouting.ItemKey(nextSo)] = "Unknown";
+                var unknown = await store.EvaluateAsync(press, data, CancellationToken.None);
+                Check(unknown.Blocked && unknown.RequiredBasketNumber == 0 && unknown.PromptKey.Length == 0,
+                    "An absent old basket with unknown new routing must report missing destination data, not an old basket conflict.");
+                data.PreviewContext.Destinations[DetackerRouting.ItemKey(nextSo)] = "HCB";
+                Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked, "A fresh unassigned plan releases the old assigned-basket hold.");
+                await queue.SaveAsync(next, started);
+                Check(await Scalar(source, $"SELECT status FROM dbo.epicsProduction2 WHERE pressNum={press} AND soNum='{nextSo}'") == 1,
+                    "A cleared unassigned plan must not retain a hidden old-destination restriction on starting the next order.");
+                await Execute(source, $"UPDATE dbo.epicsProduction2 SET status=0 WHERE pressNum={press} AND soNum='{nextSo}'");
+                // Assigned replacement is also recognized from the plan, without crane movement or Ready.
+                data.Future.Plan.Baskets[0].SourceBasketId = 87;
+                data.RecordedBaskets.Baskets.Add(new BasketSnapshot { Number = 87, Profiles = new List<ProfileSnapshot> {
+                    new ProfileSnapshot { So = nextSo, Die = 9102, Quantity = 1 } } });
+                Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked,
+                    "A new recorded assignment in the current plan must establish the new destination baseline.");
+                await Execute(source, $"UPDATE dbo.epicsProduction2 SET status=1 WHERE pressNum={press} AND soNum='{nextSo}'");
+                data.Orders[1].QueueSource.Status = 1;
+                Check(!(await store.EvaluateAsync(press, data, CancellationToken.None)).Blocked,
+                    "A captured active On-press order must remain valid for plan-based destination checks.");
+                Check(await Scalar(source, $"SELECT basketTableId FROM dbo.positions WHERE posNumber={position}") == 78
+                    && await Scalar(source, "SELECT ISNULL(SUM(quantityInBaskets),0) FROM dbo.epicsProduction2") == quantities
+                    && await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfBasketReadyReceipts") == receipts,
+                    "Plan reconciliation must not change crane inventory, production quantities, or Ready receipts.");
             }
             finally
             {
-                await Execute(source, "EXEC sys.sp_rename 'dbo.DestinationReceiptBackup','WpfBasketReadyReceipts'");
+                await Execute(source, $@"DELETE dbo.WpfDestinationChangeState WHERE PressNumber={press};
+UPDATE dbo.positions SET basketTableId={(press == 1 ? 7 : 8)} WHERE posNumber={position};
+DELETE dbo.LayerSummary WHERE pressnum={press} AND sonum='{firstSo}';
+DELETE dbo.epicsProduction2 WHERE pressNum={press} AND soNum IN ('{firstSo}','{nextSo}');
+DELETE dbo.baskets WHERE pid=78;");
             }
-            Check(await Scalar(source, "SELECT ISNULL(SUM(quantityInBaskets),0) FROM dbo.epicsProduction2") == quantitiesBefore,
-                "Automatic hold release must not add production quantities.");
-            Check(await Scalar(source, "SELECT COUNT(*) FROM dbo.WpfBasketReadyReceipts") == receiptsBefore,
-                "Automatic hold release must not create a Ready confirmation.");
-            // UI rendering never opens a connection or dismisses the persisted hold.
-            var window = new MainWindow();
-            Check(window.FindName("DestinationHoldBanner") == null, "Destination conflicts must use a dialog rather than a persistent banner.");
-            App.RenderContent((System.Windows.FrameworkElement)window.Content, 1500, 950, Path.Combine(Path.GetTempPath(), "apex-destination-hold.png"));
-            window.Close();
-            data.HasPreviewEdits = true;
-            denied = false;
-            try
-            {
-                await store.EvaluateAsync(1, data, CancellationToken.None);
-            }
-            catch (InvalidDataException) { denied = true; }
-            Check(denied, "Preview data cannot clear holds.");
-            data.HasPreviewEdits = false;
-            data.RefreshedAt = DateTime.Now.AddMinutes(-1);
-            denied = false;
-            try
-            {
-                await store.EvaluateAsync(1, data, CancellationToken.None);
-            }
-            catch (InvalidDataException) { denied = true; }
-            Check(denied, "Stale data cannot clear holds.");
-            await Execute(source, "DELETE dbo.WpfDestinationChangeState; UPDATE dbo.positions SET basketTableId=7 WHERE posNumber=900;");
         }
     }
 }
