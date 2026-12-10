@@ -200,6 +200,28 @@ namespace ApexStackPlan.Wpf
         {
             get; set;
         }
+        internal int LoadedSpacerCount { get; set; }
+        public double? LoadedWeightKg
+        {
+            get
+            {
+                var loaded = Profiles.Where(profile => profile.IsRecorded && profile.Quantity > 0).ToList();
+                if (loaded.Any(profile => profile.UnitWeightKg <= 0 || double.IsNaN(profile.UnitWeightKg) || double.IsInfinity(profile.UnitWeightKg)))
+                {
+                    return null;
+                }
+                // Quantity is a production-piece count; unit weight belongs to
+                // one physical placement (including multiplicity and Double).
+                double weight = loaded.GroupBy(profile => new { profile.Layer, profile.So, profile.Die })
+                    .Sum(group => Math.Ceiling(group.Sum(profile => (double)profile.Quantity) / Math.Max(1, group.First().PhysicalMultiplicity)) * group.First().UnitWeightKg);
+                int spacers = SavedHardware != null
+                    ? SavedHardware.Where(row => loaded.Any(profile => profile.Layer == row.Layer)).Sum(row => row.Slots.Count(value => value))
+                    : IsRecorded && LayoutLayers != null
+                        ? LayoutLayers.Where(layer => loaded.Any(profile => profile.Layer == layer.Layer)).Sum(layer => layer.Spacers.Count(value => value))
+                        : LoadedSpacerCount;
+                return weight + spacers * (LayoutRules?.SpacerWeight ?? 0);
+            }
+        }
         public bool IsOverweight
         {
             get
@@ -225,7 +247,8 @@ namespace ApexStackPlan.Wpf
         {
             get
             {
-                string summary = IsPlanned ? string.Format("{0:N1} / {1:N0} kg · {2:N0} planned pcs", WeightKg, WeightLimitKg, Profiles.Where(profile => !profile.IsRecorded).Sum(profile => (long)profile.Quantity))
+                string summary = IsPlanned ? "Calc. loaded " + (LoadedWeightKg.HasValue ? string.Format("{0:N1} kg", LoadedWeightKg.Value) : "unavailable")
+                    + string.Format(" · Total incl. planned {0:N1} / {1:N0} kg · {2:N0} planned pcs", WeightKg, WeightLimitKg, Profiles.Where(profile => !profile.IsRecorded).Sum(profile => (long)profile.Quantity))
                     : IsSchematic || IsRecorded ? (WeightAvailable ? string.Format("Calc. {0:N1} kg · ", WeightKg) : "") + string.Format("{0:N0} recorded pieces", Profiles.Sum(profile => (long)profile.Quantity)) : string.Format("{0:N0} kg · {1} profile groups", WeightKg, Profiles.Count);
                 return summary + (MaxProfileLengthMm > 0 ? string.Format(" · {0:F1} mm max", MaxProfileLengthMm) : "");
             }

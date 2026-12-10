@@ -30,7 +30,8 @@ namespace ApexStackPlan.Wpf
         }
         internal static bool IsOverweight(BasketSnapshot basket)
         {
-            return basket != null && basket.WeightAvailable && Finite(basket.WeightKg) && Finite(basket.WeightLimitKg) && basket.WeightLimitKg > 0 && basket.WeightKg > basket.WeightLimitKg;
+            var loaded = basket?.LoadedWeightKg;
+            return basket != null && basket.WeightAvailable && loaded.HasValue && Finite(loaded.Value) && Finite(basket.WeightLimitKg) && basket.WeightLimitKg > 0 && loaded.Value > basket.WeightLimitKg;
         }
         internal static string Message(BasketSnapshot basket)
         {
@@ -39,9 +40,10 @@ namespace ApexStackPlan.Wpf
                 return "";
             }
 
-            double excess = basket.WeightKg - basket.WeightLimitKg;
-            return string.Format(CultureInfo.CurrentCulture, "OVERWEIGHT · Calculated {0:N1} kg · Limit {1:N1} kg · Over by {2}",
-                basket.WeightKg, basket.WeightLimitKg, excess < 0.1 ? "< 0.1 kg" : excess.ToString("N1", CultureInfo.CurrentCulture) + " kg");
+            double loaded = basket.LoadedWeightKg.Value;
+            double excess = loaded - basket.WeightLimitKg;
+            return string.Format(CultureInfo.CurrentCulture, "OVERWEIGHT · Calculated loaded {0:N1} kg · Limit {1:N1} kg · Over by {2}",
+                loaded, basket.WeightLimitKg, excess < 0.1 ? "< 0.1 kg" : excess.ToString("N1", CultureInfo.CurrentCulture) + " kg");
         }
         private static Brush CreateBackground()
         {

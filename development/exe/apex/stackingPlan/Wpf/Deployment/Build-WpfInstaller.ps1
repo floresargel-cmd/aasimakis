@@ -31,7 +31,7 @@ if (!$SkipAppBuild) {
 }
 $build = [IO.Path]::GetFullPath((Join-Path $source ('..\..\..\#builds\ApexStackPlan.Wpf\'+$Configuration)))
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $build 'ApexStackPlan.Wpf.exe')).FileVersion
-if ($version -ne '6.3.8.0') { throw 'Installer and application versions differ. Update the package version and product identity together.' }
+if ($version -ne '6.3.9.0') { throw 'Installer and application versions differ. Update the package version and product identity together.' }
 $output=Join-Path $source ('Installer\StackingPlanAppInstaller\'+$Configuration)
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $object=Join-Path $output 'ApexStackPlan.Wpf.wixobj'

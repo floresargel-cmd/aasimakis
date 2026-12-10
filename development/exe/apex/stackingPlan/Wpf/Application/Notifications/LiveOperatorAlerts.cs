@@ -26,6 +26,19 @@ namespace ApexStackPlan.Wpf
                 yield return new OperatorAlert { Key = "layout/spacing/" + die, Severity = "Error", Message = "Drawing/profile spacing calculation exceeded the legacy safety limit · Profile " + die + ". Inspect the profile drawing and spacing." };
             }
 
+            var loadedBasket = data.PreviewContext != null
+                ? data.RecordedBaskets.Baskets.FirstOrDefault(b => b.Number > 0 && b.Number == data.PreviewContext.CurrentBasketId)
+                : basket;
+            if (BasketWeightWarning.IsOverweight(loadedBasket))
+            {
+                yield return new OperatorAlert
+                {
+                    Key = "layout/overweight/" + loadedBasket.Number,
+                    Severity = "Error",
+                    Message = "Real Basket ID " + loadedBasket.Number + " · " + BasketWeightWarning.Message(loadedBasket)
+                };
+            }
+
             if (basket == null)
             {
                 yield break;

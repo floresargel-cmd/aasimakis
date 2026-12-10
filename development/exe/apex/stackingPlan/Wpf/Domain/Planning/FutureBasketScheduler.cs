@@ -229,6 +229,9 @@ namespace ApexStackPlan.Wpf
                 current.SourceBasketId = seed.Number;
                 current.Profiles.AddRange(seed.Profiles.Select(profile => profile.CopyForLayout()));
                 current.LayoutLayers.AddRange(seed.LayoutLayers.Select(CopyLayer));
+                current.LoadedSpacerCount = seed.LayoutLayers
+                    .Where(layer => seed.Profiles.Any(profile => profile.IsRecorded && profile.Quantity > 0 && profile.Layer == layer.Layer))
+                    .Sum(layer => layer.Spacers.Count(value => value));
                 current.WeightKg = BasketWeight(current, rules);
             }
             else if (seed != null)

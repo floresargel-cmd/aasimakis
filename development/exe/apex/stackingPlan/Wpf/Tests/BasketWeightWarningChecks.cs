@@ -30,7 +30,7 @@ namespace ApexStackPlan.Wpf
                 WeightLimitKg = 1750,
                 LayoutRules = new LayoutRules(),
                 LayoutLayers = new List<LayerPlacement> { new LayerPlacement { Layer = 1, BaseHeight = 117.5, ProfileHeight = 70, ProfileWeightKg = weight } },
-                Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So="overweight-visual-fixture", Die=101, Layer=1, Quantity=1, DrawnPieces=1, UnitWeightKg=weight,
+                Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { IsRecorded=true, So="overweight-visual-fixture", Die=101, Layer=1, Quantity=1, DrawnPieces=1, UnitWeightKg=weight,
                     Color="#0099DD", IsProfileOutline=true, Geometry="M -600,140 L 550,140 550,210 -600,210 Z" } }
             };
         }
@@ -68,6 +68,18 @@ namespace ApexStackPlan.Wpf
 
             var over = Basket(1800);
             Check(over.IsOverweight && BasketWeightWarning.Message(over).Contains("OVERWEIGHT"), "Known overweight basket was not flagged.");
+            over.WeightKg = 1700;
+            Check(over.IsOverweight && BasketWeightWarning.Message(over).Contains("loaded " + 1800.0.ToString("N1")), "Loaded overweight must be detected even when the planned layout total is below the limit.");
+            var plannedOnly = Basket(1700);
+            plannedOnly.WeightKg = 1900;
+            Check(!plannedOnly.IsOverweight, "A planned total above the limit must not trigger a loaded-weight warning.");
+            plannedOnly.Profiles[0].IsRecorded = false;
+            Check(!plannedOnly.IsOverweight, "An entirely future basket must not trigger a loaded-weight warning.");
+            var withSpacers = Basket(1750);
+            withSpacers.IsPlanned = false;
+            withSpacers.IsRecorded = true;
+            withSpacers.LayoutLayers[0].Spacers[0] = true;
+            Check(withSpacers.IsOverweight, "Recorded loaded spacers must count toward the overweight threshold.");
             foreach (double limit in new[] { 0.0, -1, double.NaN, double.PositiveInfinity })
             {
                 var invalid = Basket(1800);
@@ -91,6 +103,7 @@ namespace ApexStackPlan.Wpf
                 App.RenderContent((FrameworkElement)window.Content, 1050, 700, path + ".overweight-compact.png");
                 Check(window.BasketWeightWarningText.ActualWidth > 0 && window.BasketWeightWarningText.ActualHeight > 0 && window.BasketViewport.ScrollableHeight < 1, "Compact warning displaced the basket out of its viewport.");
                 var normal = Basket(1750);
+                normal.WeightKg = 1900;
                 window.SetPlan(Plan(normal), "At-limit visual fixture");
                 App.RenderPreview(window, path + ".weight-restored.png");
                 Check(window.BasketWeightWarningText.Visibility == Visibility.Collapsed && window.BasketWeightWarningText.Text.Length == 0 && !HasWarningBackground(window.Drawing), "Warning remained after refreshed basket returned to its limit.");

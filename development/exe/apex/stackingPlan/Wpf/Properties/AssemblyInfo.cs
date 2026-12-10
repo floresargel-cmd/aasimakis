@@ -4,6 +4,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("APEX Production Stacking Plan WPF")]
 [assembly: AssemblyCompany("APEX")]
 [assembly: AssemblyDescription("Production stacking plan operator application")]
-[assembly: AssemblyVersion("6.3.8.0")]
-[assembly: AssemblyFileVersion("6.3.8.0")]
+[assembly: AssemblyVersion("6.3.9.0")]
+[assembly: AssemblyFileVersion("6.3.9.0")]
 [assembly: ComVisible(false)]

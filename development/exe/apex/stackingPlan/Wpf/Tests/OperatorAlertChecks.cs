@@ -142,6 +142,41 @@ namespace ApexStackPlan.Wpf
                 data.HasPreviewEdits = false;
                 current.LivePlacementFailed = false;
                 Check(LiveOperatorAlerts.Build(data).All(a => a.Severity != "Error"), "Capacity recovery");
+                var loadedBasket = data.RecordedBaskets.Baskets[0];
+                loadedBasket.IsRecorded = true;
+                loadedBasket.WeightAvailable = true;
+                loadedBasket.WeightLimitKg = 1750;
+                loadedBasket.WeightKg = 2000; // The layout total must not control this alert.
+                current.IsRecorded = true;
+                current.UnitWeightKg = 175;
+                var overweightKey = "layout/overweight/115";
+                Check(!LiveOperatorAlerts.Build(data).Any(a => a.Key == overweightKey), "Exactly-at-limit loaded contents must not alert, even with an overweight planned total.");
+                current.Quantity = 11;
+                loadedBasket.WeightKg = 100;
+                var overweightAlert = LiveOperatorAlerts.Build(data).Single(a => a.Key == overweightKey);
+                Check(overweightAlert.Severity == "Error" && overweightAlert.Message.Contains(BasketWeightWarning.Message(loadedBasket)), "Overweight alert and basket banner must use the same loaded-weight calculation and message.");
+                data.PreviewContext = new ProductionPreviewContext { CurrentBasketId = 114 };
+                Check(!LiveOperatorAlerts.Build(data).Any(a => a.Key == overweightKey), "A historical SO/die match must not raise overweight for the active physical basket.");
+                data.PreviewContext.CurrentBasketId = 115;
+                Check(LiveOperatorAlerts.Build(data).Any(a => a.Key == overweightKey), "Active physical basket overweight must be reported.");
+                using (var service = new OperatorAlertService(ini, null, directory, () => utc, fake))
+                {
+                    service.ReplaceScope("layout/", 1, LiveOperatorAlerts.Build(data));
+                    await service.Pending;
+                    service.ReplaceScope("layout/", 1, LiveOperatorAlerts.Build(data));
+                    await service.Pending;
+                    Check(service.History.Count(a => a.Key == overweightKey) == 1, "Repeated loaded overweight must retain one active alert.");
+                    current.Quantity = 10;
+                    service.ReplaceScope("layout/", 1, LiveOperatorAlerts.Build(data));
+                    Check(service.History.Single(a => a.Key == overweightKey).Active == false, "Loaded overweight alert must resolve when the loaded weight returns to the limit.");
+                }
+                current.Quantity = 11;
+                current.UnitWeightKg = 0;
+                Check(!LiveOperatorAlerts.Build(data).Any(a => a.Key == overweightKey), "Unknown loaded weight must not fabricate an overweight alert.");
+                current.UnitWeightKg = 175;
+                data.HasPreviewEdits = true;
+                Check(!LiveOperatorAlerts.Build(data).Any(), "Draft loaded overweight must not issue alerts.");
+                data.HasPreviewEdits = false;
                 var drawing = new ProfileDrawing { Outline = new RectangleGeometry(new Rect(0, 0, 100, 20)), ContactGeometry = new RectangleGeometry(new Rect(0, 0, 100, 20)) };
                 var rows = new[] { new RecordedLayer { Basket = 115, Layer = 1, So = "SO1", Die = 1, Quantity = 10, LengthMm = 1000, LinearDensity = 1 } };
                 var rules = new LayoutRules { LayerWidth = 50 };

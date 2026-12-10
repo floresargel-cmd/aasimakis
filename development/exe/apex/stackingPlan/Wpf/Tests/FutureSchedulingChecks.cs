@@ -57,6 +57,23 @@ namespace ApexStackPlan.Wpf
             var result = Build(rules, profile, new[] { order });
             Check(result.Plan.Baskets.Count == 1 && order.FuturePlanned == 5 && result.UnplannedPieces == 0, "Legacy five-piece weight fixture differs.");
             Check(Math.Abs(result.Plan.Baskets[0].WeightKg - 85.4) < 1e-8, "Spacer weight must be counted once per populated layer.");
+            Check(result.Plan.Baskets[0].LoadedWeightKg == 0 && result.Plan.Baskets[0].Summary.Contains("Total incl. planned"),
+                "An entirely future basket must show zero loaded weight separately from its planned total.");
+            var partial = new BasketSnapshot
+            {
+                IsPlanned = true, LayoutRules = rules, LoadedSpacerCount = 2, WeightKg = 100,
+                Profiles = new List<ProfileSnapshot> {
+                    new ProfileSnapshot { IsRecorded = true, So = "100-1-1", Die = 101, Layer = 1, Quantity = 1, DrawnPieces = 8, PhysicalMultiplicity = 4, UnitWeightKg = 12 },
+                    new ProfileSnapshot { IsRecorded = true, So = "100-1-1", Die = 101, Layer = 1, Quantity = 2, DrawnPieces = 4, PhysicalMultiplicity = 4, UnitWeightKg = 12 },
+                    new ProfileSnapshot { Layer = 2, Quantity = 20, UnitWeightKg = 99 } }
+            };
+            Check(Math.Abs(partial.LoadedWeightKg.Value - 17.2) < 1e-8 && partial.WeightKg == 100,
+                "Loaded weight must use recorded quantities, round physical multiplicity/Double once per group, and exclude planned profiles/spacers.");
+            partial.SavedHardware = new List<BasketLayerSettings> {
+                new BasketLayerSettings { Layer = 1, Sp1 = true }, new BasketLayerSettings { Layer = 2, Sp1 = true, Sp2 = true } };
+            Check(Math.Abs(partial.LoadedWeightKg.Value - 14.6) < 1e-8, "Saved spacers must override inferred spacers only for loaded layers.");
+            partial.Profiles[0].UnitWeightKg = 0;
+            Check(!partial.LoadedWeightKg.HasValue && partial.Summary.Contains("loaded unavailable"), "Missing recorded weight metadata must not appear as zero loaded weight.");
             Check(result.Plan.Baskets[0].MaxProfileLengthMm == 1000 && result.Plan.Baskets[0].Summary.Contains("1000.0 mm max"), "Scheduled profile length did not reach the basket summary.");
             var lengthBasket = new BasketSnapshot
             {
@@ -126,7 +143,7 @@ namespace ApexStackPlan.Wpf
                 WeightAvailable = true,
                 LayoutLayers = new List<LayerPlacement> { layer },
                 Profiles = new List<ProfileSnapshot> { new ProfileSnapshot { So = "100-1-1", Die = 101, Quantity = 1, DrawnPieces = 1, IsRecorded = true, IsProfileOutline = true,
-                    Layer = 1, Outline = placed.Outline, KnownBounds = placed.Bounds, Color = "#4183CB" } }
+                    Layer = 1, UnitWeightKg = 15, Outline = placed.Outline, KnownBounds = placed.Bounds, Color = "#4183CB" } }
             };
             var recorded = Empty();
             recorded.Baskets.Add(seed);
@@ -135,6 +152,9 @@ namespace ApexStackPlan.Wpf
             result = Build(rules, profile, new[] { order }, null, recorded);
             Check(result.Plan.Baskets[0].SourceBasketId == 77 && order.FuturePlanned == 3 && result.UnplannedPieces == 1, "Current-basket continuation differs from the legacy remainder pass.");
             Check(layer.Count == 1 && Math.Abs(layer.ProfileWeightKg - 15) < 1e-8, "Scheduling may not mutate recorded basket state.");
+            Check(Math.Abs(result.Plan.Baskets[0].LoadedWeightKg.Value - 20.2) < 1e-8
+                && result.Plan.Baskets[0].WeightKg > result.Plan.Baskets[0].LoadedWeightKg.Value,
+                "Continuing a current basket must retain loaded spacer weight separately from additions to its plan.");
             // Qt checks the first order's next-basket flag before loading live
             // layers, while its basket is empty. WPF must continue that load too.
             order.OnNextBasket = true;
