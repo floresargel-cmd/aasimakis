@@ -211,6 +211,7 @@ namespace ApexStackPlan.Wpf
 
     public sealed class RecordedLayer
     {
+        public int SawJobId { get; set; }
         public int Basket
         {
             get; set;
@@ -299,6 +300,16 @@ namespace ApexStackPlan.Wpf
             drawings = new DxfProfileStore(settings.DrawingDirectory, settings.ArcAngleForLine);
         }
 
+        internal static string ActiveSawJobSql(int press)
+        {
+            string database = "[SAE01PRESS0" + press + "].[apex].[dbo].";
+            return @"SELECT CONCAT(job.SONUM,'-',job.SOITEMNUM,'-',job.LOT),job.ID,ISNULL(basket.BASKET_ID,0)
+FROM (SELECT TOP(1) ID,SONUM,SOITEMNUM,LOT FROM " + database + @"[SAW_JOB]
+ WHERE START_DT IS NOT NULL AND STOP_DT IS NULL ORDER BY START_DT DESC,ID DESC) job
+OUTER APPLY (SELECT TOP(1) BASKET_ID FROM " + database + @"[LAYER]
+ WHERE SAW_JOB_ID=job.ID ORDER BY ID DESC) basket";
+        }
+
         internal static readonly string QueueSql = @"
 WITH source AS (
  SELECT ep.*," + LegacyProductionProjection.QuantitySql + @" requiredQty,ISNULL(stacked.totalPcs,0) stackedQty
@@ -326,7 +337,7 @@ WITH limitedRecent AS (
  GROUP BY basket_id ORDER BY MAX(id) DESC
 ), activeBasket AS (
  SELECT TOP(1) basket_id FROM dbo.LayerSummary
- WHERE pressnum=@press AND LTRIM(RTRIM(sonum))=@currentJob AND basket_id>0
+ WHERE pressnum=@press AND sawjob=@currentSawJobId AND basket_id=@currentBasketId AND basket_id>0
  ORDER BY id DESC
 ), recent AS (
  SELECT basket_id,lastId FROM limitedRecent
@@ -339,13 +350,13 @@ WITH limitedRecent AS (
  WHERE s.pressnum=@press AND s.Ln_basket=0
  GROUP BY s.basket_id
 ), latest AS (
- SELECT s.basket_id,s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,r.lastId,
+ SELECT s.basket_id,s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,s.sawjob,r.lastId,
  ROW_NUMBER() OVER (PARTITION BY s.basket_id,s.[layer],s.sonum,s.dienumber ORDER BY s.id DESC) rn
  FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
  INNER JOIN cycleStart cycle ON s.basket_id=cycle.basket_id AND s.[layer]>=cycle.firstLayer
  WHERE s.pressnum=@press
 )
-SELECT s.basket_id,s.Ln_basket+1,s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0) FROM latest s
+SELECT s.basket_id,s.Ln_basket+1,s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0),ISNULL(s.sawjob,0) FROM latest s
 OUTER APPLY (SELECT TOP(1) doubleLength,length,linearDencity FROM dbo.epicsProduction2 WHERE pressNum=@press AND die=s.dienumber AND LTRIM(RTRIM(soNum))=LTRIM(RTRIM(s.sonum)) ORDER BY tid DESC) ep
 WHERE s.rn=1 AND s.total_pcs>0 AND s.Ln_basket>=0
 ORDER BY s.lastId DESC,s.Ln_basket,s.sonum,s.dienumber;
@@ -384,6 +395,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
             var rules = settings.LayoutForPress(press);
             EffectivePlanningSettings effective;
             string currentJob = "";
+            int currentSawJobId = 0, currentBasketId = 0;
             int? sawRequired = null;
             using (var connection = new SqlConnection(settings.ConnectionString))
             {
@@ -394,10 +406,18 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                 using (var command = connection.CreateCommand())
                 {
                     command.CommandTimeout = 5;
-                    command.CommandText = "SELECT TOP(1) CONCAT(SONUM,'-',SOITEMNUM,'-',LOT) FROM [SAE01PRESS0" + press + "].[apex].[dbo].[SAW_JOB] WHERE START_DT IS NOT NULL AND STOP_DT IS NULL ORDER BY START_DT DESC";
+                    command.CommandText = ActiveSawJobSql(press);
                     try
                     {
-                        currentJob = Convert.ToString(await command.ExecuteScalarAsync(token).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                        using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
+                        {
+                            if (await reader.ReadAsync(token).ConfigureAwait(false))
+                            {
+                                currentJob = Text(reader, 0);
+                                currentSawJobId = Int(reader, 1);
+                                currentBasketId = Int(reader, 2);
+                            }
+                        }
                     }
                     catch (SqlException) { /* Same empty-job fallback used by the legacy queue. */ }
                 }
@@ -434,6 +454,8 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                     command.Parameters.Add("@basketLimit", SqlDbType.Int).Value = settings.BasketLimit;
                     command.Parameters.Add("@queueLimit", SqlDbType.Int).Value = effective.SqlLimit;
                     command.Parameters.Add("@currentJob", SqlDbType.VarChar, 60).Value = currentJob;
+                    command.Parameters.Add("@currentSawJobId", SqlDbType.Int).Value = currentSawJobId;
+                    command.Parameters.Add("@currentBasketId", SqlDbType.Int).Value = currentBasketId;
                     using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                     {
                         while (await reader.ReadAsync(token).ConfigureAwait(false))
@@ -488,6 +510,7 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                             layers.Add(new RecordedLayer
                             {
                                 Basket = Int(reader, 0),
+                                SawJobId = Int(reader, 8),
                                 Layer = Int(reader, 1),
                                 So = Text(reader, 2),
                                 Die = Int(reader, 3),
@@ -605,6 +628,8 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                 CapturedAt = DateTime.Now,
                 Press = press,
                 CurrentJob = currentJob,
+                CurrentSawJobId = currentSawJobId,
+                CurrentBasketId = currentBasketId,
                 LabelRows = labelRows,
                 DrawingArcAngle = effective.ArcAngle,
                 SettingsNotice = effective.Notice
@@ -719,8 +744,13 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                         profile => string.Equals(profile.So?.Trim(), order.So?.Trim(), StringComparison.OrdinalIgnoreCase) && profile.Die == order.Die))?.Number;
                 }
                 var seed = edits.Profiles.Count > 0 ? NestedRecordedLayout.Build(layers, context.CapturedAt, outlines, rules, token) : plan;
+                // Only the active saw-job instance can establish a current basket.
+                // Historical SO/die matches remain available in the recorded view.
+                seed = new PlanSnapshot { Baskets = seed.Baskets.Where(basket => basket.Number == context.CurrentBasketId
+                    && context.CurrentSawJobId > 0 && layers.Any(row => row.Basket == basket.Number
+                        && row.SawJobId == context.CurrentSawJobId)).ToList() };
                 var future = new FutureBasketScheduler(rules).Build(orders, outlines, seed, context.Destinations, context.CapturedAt, token);
-                BasketDisplayLabels.Attach(future.Plan, context.LabelRows ?? layers);
+                BasketDisplayLabels.Attach(future.Plan, layers.Where(row => row.Basket == future.Plan.Baskets.FirstOrDefault()?.SourceBasketId));
                 LegacyDrawingColors.Apply(plan, orders);
                 LegacyDrawingColors.Apply(future.Plan, orders);
                 if (context.SavedHardware != null)

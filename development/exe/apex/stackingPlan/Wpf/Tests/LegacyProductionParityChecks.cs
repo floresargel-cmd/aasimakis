@@ -180,6 +180,18 @@ UPDATE dbo.users SET needsUpdate=0;");
 
         private static async Task VerifyCurrentJobReadAsync(string source)
         {
+            await Execute(source, @"CREATE TABLE dbo.ParitySawJobs(ID int,SONUM int,SOITEMNUM int,LOT int,START_DT datetime,STOP_DT datetime);
+CREATE TABLE dbo.ParityLayers(ID int,SAW_JOB_ID int,BASKET_ID int);
+INSERT dbo.ParitySawJobs VALUES(100,97597,1,1,'20261209','20261209'),(200,97597,1,1,'20261210',NULL);
+INSERT dbo.ParityLayers VALUES(1,100,94);");
+            var active = await ReadActiveSawJobAsync(source);
+            Check(active.SequenceEqual(new[] { 200, 0 }), "A restarted order must not inherit the earlier saw-job instance's basket.");
+            await Execute(source, "INSERT dbo.ParityLayers VALUES(2,200,95),(3,200,96),(4,100,94)");
+            active = await ReadActiveSawJobAsync(source);
+            Check(active.SequenceEqual(new[] { 200, 96 }), "Only the latest LAYER basket for the active saw-job ID may be current.");
+            await Execute(source, "UPDATE dbo.ParitySawJobs SET STOP_DT='20261210' WHERE ID=200");
+            Check((await ReadActiveSawJobAsync(source)).Length == 0, "Stopped saw jobs must not establish a current basket.");
+            await Execute(source, "DROP TABLE dbo.ParityLayers; DROP TABLE dbo.ParitySawJobs;");
             await Execute(source, @"DELETE dbo.epicsProduction2; DELETE dbo.LayerSummary; DELETE dbo.ParityErpQuantities;
 INSERT dbo.epicsProduction2(soNum,die,pressNum,productionOrder,status,totalQuantity,length,linearDencity)
 VALUES('97585-1-1',6508,1,8,0,165,3658,0.1),('97589-1-1',4865,1,9,0,192,3658,0.1),
@@ -199,6 +211,7 @@ VALUES(1,86,0,1160,'97585-1-1',6508,46),(1,86,1,1161,'97585-1-1',6508,38),
             Check((await ReadQueueAsync(source, "97585-1-1")).First() == "97585-1-1", "An exactly completed current job must remain visible.");
             Check((await ReadQueueAsync(source, "")).SequenceEqual(new[] { "97589-1-1" }), "Missing saw data must not retain completed or blank jobs.");
             Check((await ReadQueueAsync(source, "97589-1-1")).SequenceEqual(new[] { "97589-1-1" }), "Changing current job must release the old completed job.");
+            await Execute(source, "UPDATE dbo.LayerSummary SET sawjob=100 WHERE basket_id=86");
             // The active basket must load even outside the configured recent-basket limit.
             using (var connection = new SqlConnection(source))
             {
@@ -207,6 +220,8 @@ VALUES(1,86,0,1160,'97585-1-1',6508,46),(1,86,1,1161,'97585-1-1',6508,38),
                 {
                     command.Parameters.AddWithValue("@press", 1);
                     command.Parameters.AddWithValue("@currentJob", "97585-1-1");
+                    command.Parameters.AddWithValue("@currentSawJobId", 100);
+                    command.Parameters.AddWithValue("@currentBasketId", 86);
                     command.Parameters.AddWithValue("@basketLimit", 1);
                     using (var reader = await command.ExecuteReaderAsync())
                     {
@@ -224,6 +239,22 @@ VALUES(1,86,0,1160,'97585-1-1',6508,46),(1,86,1,1161,'97585-1-1',6508,38),
                         }
                         Check(labels == 180, "Recorded labels must include the active job even with a different stored status.");
                     }
+                }
+            }
+        }
+
+        private static async Task<int[]> ReadActiveSawJobAsync(string source)
+        {
+            string sql = LiveProductionRepository.ActiveSawJobSql(1)
+                .Replace("[SAE01PRESS01].[apex].[dbo].[SAW_JOB]", "dbo.ParitySawJobs")
+                .Replace("[SAE01PRESS01].[apex].[dbo].[LAYER]", "dbo.ParityLayers");
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(sql, connection))
+                using (var reader = await command.ExecuteReaderAsync())
+                {
+                    return await reader.ReadAsync() ? new[] { reader.GetInt32(1), reader.GetInt32(2) } : new int[0];
                 }
             }
         }

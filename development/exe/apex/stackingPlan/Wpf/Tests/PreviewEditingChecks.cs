@@ -159,6 +159,7 @@ namespace ApexStackPlan.Wpf
                 Check(failed && failedCalculation.IsFaulted, "Real calculation errors must still propagate as failures.");
                 await ProductionDetailsChecks.VerifyHostAsync(window, baseline, imagePath);
                 await VerifyCompletedCurrentAsync(repository, imagePath);
+                await VerifyActiveBasketAsync(repository);
                 editor.Close();
                 window.Close();
             }
@@ -172,6 +173,46 @@ namespace ApexStackPlan.Wpf
 
                 Directory.Delete(directory, true);
             }
+        }
+
+        private static async Task VerifyActiveBasketAsync(LiveProductionRepository repository)
+        {
+            var order = new ProductionOrder { Id = 1, Press = 1, IsCurrentJob = true, So = "97597-1-1", Die = 101,
+                Required = 30, Stacked = 28, LengthMm = 5537, LinearDensity = 0.1 };
+            var row = new RecordedLayer { Basket = 94, SawJobId = 100, Layer = 1, So = order.So, Die = 101,
+                Quantity = 28, LengthMm = order.LengthMm, LinearDensity = order.LinearDensity };
+            var context = new ProductionPreviewContext {
+                Orders = new List<ProductionOrder> { order }, Layers = new List<RecordedLayer> { row },
+                LabelRows = new List<RecordedLayer> { row }, CurrentJob = order.So, CurrentSawJobId = 200,
+                Metadata = new Dictionary<int, ProfilePreviewSettings> { { 101, new ProfilePreviewSettings() } },
+                Destinations = new Dictionary<string, string> { { "97597-1", "HCA" } },
+                Rules = new LayoutRules { LayerWidth = 1100, MaxBasketWeight = 1750 }, CapturedAt = DateTime.Now
+            };
+            Func<PreviewEdits, Task<LiveProductionData>> calculate = preview => repository.RecalculateAsync(context, preview, CancellationToken.None);
+            Action<LiveProductionData> unassigned = result => {
+                var basket = result.Future.Plan.Baskets[0];
+                Check(basket.SourceBasketId == 0 && basket.ReportedBasketId == 0 && basket.DrawingTitle == "Unassigned Basket"
+                    && basket.Profiles.All(profile => !profile.IsRecorded) && result.Orders[0].FuturePlanned == 2,
+                    "Historical matches must not seed, label or add recorded contents to the active plan.");
+                Check(result.RecordedBaskets.Baskets.Single().Number == 94 && result.Orders[0].Stacked == 28,
+                    "Historical basket access and recorded order totals must remain available.");
+            };
+            unassigned(await calculate(new PreviewEdits())); // Active job has no LAYER basket.
+            context.CurrentBasketId = 94;
+            unassigned(await calculate(new PreviewEdits())); // Same basket number, older saw-job instance.
+            row.SawJobId = 200;
+            var continued = await calculate(new PreviewEdits());
+            Check(continued.Future.Plan.Baskets[0].SourceBasketId == 94
+                && continued.Future.Plan.Baskets[0].Profiles.Any(profile => profile.IsRecorded)
+                && continued.Orders[0].FuturePlanned == 2, "A basket belonging to the active saw job must still be continued.");
+            context.CurrentBasketId = 95;
+            unassigned(await calculate(new PreviewEdits())); // Active basket has not reached LayerSummary yet.
+            context.CurrentBasketId = 0;
+            var edits = new PreviewEdits();
+            edits.Profiles[101] = new ProfilePreviewSettings { Angle = 90 };
+            unassigned(await calculate(edits));
+            context.CurrentSawJobId = 0;
+            unassigned(await calculate(new PreviewEdits())); // Missing saw-job identity must fail closed.
         }
 
         private static async Task VerifyCompletedCurrentAsync(LiveProductionRepository repository, string imagePath)

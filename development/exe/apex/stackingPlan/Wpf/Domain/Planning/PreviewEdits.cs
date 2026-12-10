@@ -136,6 +136,8 @@ namespace ApexStackPlan.Wpf
         public DateTime CapturedAt;
         public int Press;
         public string CurrentJob = "";
+        public int CurrentSawJobId;
+        public int CurrentBasketId;
         public Dictionary<int, List<BasketLayerSettings>> SavedHardware;
         public string HardwareNotice;
         public double DrawingArcAngle;

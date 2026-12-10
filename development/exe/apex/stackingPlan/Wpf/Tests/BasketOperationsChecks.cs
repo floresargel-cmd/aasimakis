@@ -59,7 +59,7 @@ namespace ApexStackPlan.Wpf
 CREATE TABLE dbo.positions(pid int PRIMARY KEY,posNumber int,posIndex int,basketTableId int,locked int,targetNumber int,targetIndex int,description char(60));
 CREATE TABLE dbo.basketSpacers(tid int IDENTITY PRIMARY KEY,basket int,layer int,inComb int,sp1 int,sp2 int,sp3 int,sp4 int,sp5 int,sp6 int,sp7 int,sp8 int);
 CREATE TABLE dbo.PEBaskets(tid int IDENTITY PRIMARY KEY,soNum varchar(80),basketID int,processed int,quantity int);
-CREATE TABLE dbo.LayerSummary(id int IDENTITY PRIMARY KEY,pressnum int,basket_id int,Ln_basket int,layer int,sonum varchar(80),dienumber int,total_pcs int);
+CREATE TABLE dbo.LayerSummary(id int IDENTITY PRIMARY KEY,pressnum int,basket_id int,Ln_basket int,layer int,sonum varchar(80),dienumber int,total_pcs int,sawjob int);
 INSERT dbo.baskets VALUES(7,115,1,100),(8,116,1,200),(9,117,1,300),(10,118,2,0);
 INSERT dbo.positions VALUES(99,900,1,7,1,0,0,'in stacker'),(220,910,1,8,1,0,0,'in stacker 2'),(50,400,1,9,1,0,0,'before stacker');
 INSERT dbo.basketSpacers VALUES(8,1,0,0,0,0,0,0,0,0,1);");
