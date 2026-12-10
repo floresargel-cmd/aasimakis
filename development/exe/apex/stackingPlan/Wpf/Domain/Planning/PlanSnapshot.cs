@@ -247,9 +247,12 @@ namespace ApexStackPlan.Wpf
         {
             get
             {
-                string summary = IsPlanned ? "Calc. loaded " + (LoadedWeightKg.HasValue ? string.Format("{0:N1} kg", LoadedWeightKg.Value) : "unavailable")
+                double? loadedWeight = LoadedWeightKg;
+                string loadedSummary = "Calc. loaded " + (loadedWeight.HasValue ? string.Format("{0:N1} kg", loadedWeight.Value) : "unavailable");
+                string summary = IsPlanned ? loadedSummary
                     + string.Format(" · Total incl. planned {0:N1} / {1:N0} kg · {2:N0} planned pcs", WeightKg, WeightLimitKg, Profiles.Where(profile => !profile.IsRecorded).Sum(profile => (long)profile.Quantity))
-                    : IsSchematic || IsRecorded ? (WeightAvailable ? string.Format("Calc. {0:N1} kg · ", WeightKg) : "") + string.Format("{0:N0} recorded pieces", Profiles.Sum(profile => (long)profile.Quantity)) : string.Format("{0:N0} kg · {1} profile groups", WeightKg, Profiles.Count);
+                    : IsRecorded ? loadedSummary + string.Format(" · {0:N0} recorded pieces", Profiles.Sum(profile => (long)profile.Quantity))
+                    : IsSchematic ? (WeightAvailable ? string.Format("Calc. {0:N1} kg · ", WeightKg) : "") + string.Format("{0:N0} recorded pieces", Profiles.Sum(profile => (long)profile.Quantity)) : string.Format("{0:N0} kg · {1} profile groups", WeightKg, Profiles.Count);
                 return summary + (MaxProfileLengthMm > 0 ? string.Format(" · {0:F1} mm max", MaxProfileLengthMm) : "");
             }
         }

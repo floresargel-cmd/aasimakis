@@ -74,6 +74,16 @@ namespace ApexStackPlan.Wpf
             Check(Math.Abs(partial.LoadedWeightKg.Value - 14.6) < 1e-8, "Saved spacers must override inferred spacers only for loaded layers.");
             partial.Profiles[0].UnitWeightKg = 0;
             Check(!partial.LoadedWeightKg.HasValue && partial.Summary.Contains("loaded unavailable"), "Missing recorded weight metadata must not appear as zero loaded weight.");
+            var recordedWeight = NestedRecordedLayout.Build(new[] {
+                new RecordedLayer { Basket = 64, So = "100-1-1", Die = 101, Layer = 1, Quantity = 3, LengthMm = 1000, LinearDensity = 15 }
+            }, DateTime.Now, new Dictionary<int, ProfileDrawing> { { 101, profile } }, rules).Baskets.Single();
+            double expectedLoaded = 45 + recordedWeight.LayoutLayers.Sum(placement => placement.Spacers.Count(value => value)) * rules.SpacerWeight;
+            Check(recordedWeight.WeightKg > expectedLoaded && Math.Abs(recordedWeight.LoadedWeightKg.Value - expectedLoaded) < 1e-8
+                && recordedWeight.Summary.Contains("Calc. loaded " + expectedLoaded.ToString("N1") + " kg")
+                && recordedWeight.Summary.Contains("3 recorded pieces"),
+                "Recorded basket header and tabs must show recorded contents weight instead of the filled-layout weight.");
+            recordedWeight.Profiles[0].UnitWeightKg = 0;
+            Check(recordedWeight.Summary.Contains("Calc. loaded unavailable"), "Recorded basket summaries must identify unavailable loaded weight.");
             Check(result.Plan.Baskets[0].MaxProfileLengthMm == 1000 && result.Plan.Baskets[0].Summary.Contains("1000.0 mm max"), "Scheduled profile length did not reach the basket summary.");
             var lengthBasket = new BasketSnapshot
             {
