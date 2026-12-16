@@ -80,6 +80,7 @@ namespace ApexStackPlan.Wpf
 
     public sealed class PlacementResult
     {
+        internal bool WidthLimited { get; set; }
         internal bool CalculationSafetyLimit
         {
             get; set;
@@ -384,6 +385,7 @@ namespace ApexStackPlan.Wpf
 
                 if (layer.UsedWidth + effective > rules.LayerWidth)
                 {
+                    result.WidthLimited = true;
                     break;
                 }
 

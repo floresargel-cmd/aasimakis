@@ -317,6 +317,7 @@ namespace ApexStackPlan.Wpf
             get; set;
         }
         public int PhysicalMultiplicity { get; set; } = 1;
+        internal bool RecordedWidthOverflow { get; set; }
         internal List<ColoredProfileRun> ColorRuns
         {
             get; set;

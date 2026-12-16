@@ -68,7 +68,10 @@ namespace ApexStackPlan.Wpf
                             placed = engine.AddProfiles(layer, row.Die, profile, Math.Min(requested, byWeight));
                             if (weightKnown)
                             {
-                                layer.ProfileWeightKg += placed.Drawn * unitWeight;
+                                // Retain the calculated fill reservation, but never omit
+                                // recorded physical profiles merely because they cannot be drawn.
+                                double recordedPhysical = Math.Ceiling((double)row.Quantity / multiplicity);
+                                layer.ProfileWeightKg += Math.Max(placed.Drawn, recordedPhysical) * unitWeight;
                             }
 
                             item.WeightKg = FutureBasketScheduler.BasketWeight(item, rules);
@@ -112,6 +115,8 @@ namespace ApexStackPlan.Wpf
                         }
                         item.Profiles.Add(new ProfileSnapshot
                         {
+                            RecordedWidthOverflow = placed.WidthLimited && placed.Drawn > 0 && weightKnown
+                                && LegacyProductionRules.Product(placed.Drawn, multiplicity) < row.Quantity && layer.Notice == null,
                             LivePlacementFailed = profile?.Outline != null && weightKnown && placed.Drawn == 0 && row.Quantity > 0,
                             CalculationSafetyLimit = placed.CalculationSafetyLimit,
                             So = row.So,

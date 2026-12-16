@@ -224,11 +224,26 @@ namespace ApexStackPlan.Wpf
             var first = queue[0];
             var seed = recorded.Baskets.FirstOrDefault(basket => basket.Profiles.Any(profile => profile.So == first.So && profile.Die == first.Die));
             var current = NewBasket(1);
-            if (seed != null && seed.WeightAvailable && string.IsNullOrEmpty(seed.LayoutNotice))
+            // A recorded width mismatch is a drawing warning, not a reason to
+            // discard the active basket. Other placement/metadata failures still block continuation.
+            bool widthWarningOnly = seed != null && seed.Profiles.Any(profile => profile.RecordedWidthOverflow)
+                && seed.Profiles.All(profile => string.IsNullOrEmpty(profile.LayoutNotice) || profile.RecordedWidthOverflow)
+                && seed.LayoutLayers.All(layer => string.IsNullOrEmpty(layer.Notice));
+            if (seed != null && seed.WeightAvailable && (string.IsNullOrEmpty(seed.LayoutNotice) || widthWarningOnly))
             {
                 current.SourceBasketId = seed.Number;
                 current.Profiles.AddRange(seed.Profiles.Select(profile => profile.CopyForLayout()));
                 current.LayoutLayers.AddRange(seed.LayoutLayers.Select(CopyLayer));
+                if (widthWarningOnly)
+                {
+                    current.LayoutNotice = seed.LayoutNotice;
+                    notices.Add(seed.LayoutNotice);
+                    foreach (var layer in current.LayoutLayers.Where(layer => current.Profiles.Any(profile =>
+                        profile.Layer == layer.Layer && profile.RecordedWidthOverflow)))
+                    {
+                        layer.UsedWidth = rules.LayerWidth;
+                    }
+                }
                 current.LoadedSpacerCount = seed.LayoutLayers
                     .Where(layer => seed.Profiles.Any(profile => profile.IsRecorded && profile.Quantity > 0 && profile.Layer == layer.Layer))
                     .Sum(layer => layer.Spacers.Count(value => value));

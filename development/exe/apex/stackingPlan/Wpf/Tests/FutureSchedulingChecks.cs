@@ -35,6 +35,7 @@ namespace ApexStackPlan.Wpf
         }
         internal static void Verify()
         {
+            VerifyRecordedWidthOverflow();
             // Basket 115: same raw SQL REAL values and physical counts as the
             // legacy screenshot. Qt calculates from the two-decimal widget value.
             double density2789 = (double)(float)0.2594, density3233 = (double)(float)0.529;
@@ -190,6 +191,90 @@ namespace ApexStackPlan.Wpf
                 "Next-basket continuation may not mutate recorded basket state.");
             Check(DetackerRouting.Destination("paint", "", "000") == "HCB" && DetackerRouting.Destination("", "", "000") == "HCA"
                 && DetackerRouting.Destination("", "", null) == "Unknown", "Destination forecasting differs from the legacy rule.");
+        }
+
+        private static void VerifyRecordedWidthOverflow()
+        {
+            var profile = LayoutChecks.Profile(new[] { new Point(0, 0), new Point(20, 0), new Point(20, 10), new Point(0, 10) });
+            var rules = new LayoutRules { LayerWidth = 321, SpacerWeight = 0, MaxBasketWeight = 1000 };
+            var rows = Enumerable.Range(1, 5).Select(layer => new RecordedLayer {
+                Basket = 43, Layer = layer, So = "100-1-1", Die = 101,
+                Quantity = layer == 1 ? 20 : 16, LengthMm = 1000, LinearDensity = 1
+            }).ToList();
+            var drawings = new Dictionary<int, ProfileDrawing> { { 101, profile } };
+            var recorded = NestedRecordedLayout.Build(rows, DateTime.Now, drawings, rules);
+            var seed = recorded.Baskets.Single();
+            Check(seed.Profiles[0].DrawnPieces == 16 && seed.Profiles[0].Quantity == 20
+                && seed.Profiles[0].RecordedWidthOverflow && !string.IsNullOrEmpty(seed.LayoutNotice),
+                "An overfilled recorded layer must retain all 20 pieces and a typed width warning while drawing only 16.");
+            Check(Math.Abs(seed.WeightKg - 84) < 1e-8 && Math.Abs(seed.LoadedWeightKg.Value - 84) < 1e-8,
+                "All 84 recorded pieces, including undrawn excess, must contribute to basket weight.");
+            var order = Order("100-1-1", 100, 1);
+            order.Stacked = 84; // The repository already includes excess in the stacked total.
+            var result = Build(rules, profile, new[] { order }, null, recorded);
+            var current = result.Plan.Baskets.Single();
+            BasketDisplayLabels.Attach(result.Plan, rows);
+            LegacyDrawingColors.Apply(result.Plan, new[] { order });
+            var label = BasketDisplayLabels.ForLayer(current, 1);
+            Check(current.SourceBasketId == 43 && current.DrawingTitle == "Basket 43"
+                && current.Profiles.Where(value => value.IsRecorded).Sum(value => value.Quantity) == 84
+                && order.FuturePlanned == 16 && result.UnplannedPieces == 0,
+                "The active basket must retain recorded excess and schedule remaining demand exactly once.");
+            Check(current.Profiles.Where(value => !value.IsRecorded).All(value => value.Layer > 5)
+                && Math.Abs(current.WeightKg - 100) < 1e-8 && Math.Abs(current.LoadedWeightKg.Value - 84) < 1e-8,
+                "Future layers must follow recorded layers and include excess weight in their total.");
+            Check(label.Quantity == "16 (20)" && label.Color == "#8B0000"
+                && current.Profiles.First().ColorRuns.All(run => run.Color == "#8B0000")
+                && !result.Notice.Contains("cannot be continued"),
+                "Continuing a width mismatch must preserve the red recorded-count warning.");
+            Check(seed.LayoutLayers[0].UsedWidth < rules.LayerWidth && Math.Abs(seed.WeightKg - 84) < 1e-8,
+                "Planning must not mutate recorded geometry or weight.");
+
+            // Excess weight leaves room for eight, rather than twelve, new pieces.
+            rules.MaxBasketWeight = 92;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets[0].SourceBasketId == 43
+                && result.Plan.Baskets[0].Profiles.Where(value => !value.IsRecorded).Sum(value => value.Quantity) == 8
+                && Math.Abs(result.Plan.Baskets[0].WeightKg - 92) < 1e-8
+                && result.Plan.Baskets.Count == 2 && order.FuturePlanned == 16,
+                "Undrawn excess must consume weight capacity before future production spills to another basket.");
+            rules.MaxBasketWeight = 80;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets[0].SourceBasketId == 43
+                && result.Plan.Baskets[0].Profiles.All(value => value.IsRecorded)
+                && result.Plan.Baskets.Count == 2,
+                "An already overweight recorded basket must remain visible, with new production placed elsewhere.");
+
+            // Rounding is in physical profiles, including multiplicity and Double.
+            rules.MaxBasketWeight = 1000;
+            profile.Multiplicity = 2;
+            rows = new List<RecordedLayer> { new RecordedLayer {
+                Basket = 43, Layer = 1, So = "100-1-1", Die = 101, Quantity = 81,
+                LengthMm = 1000, LinearDensity = 1, DoubleLength = true
+            } };
+            recorded = NestedRecordedLayout.Build(rows, DateTime.Now, drawings, rules);
+            order = Order("100-1-1", 85, 1);
+            order.Stacked = 81;
+            order.DoubleLength = true;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            current = result.Plan.Baskets.Single();
+            Check(current.SourceBasketId == 43 && current.Profiles[0].DrawnPieces == 64
+                && current.Profiles[0].Quantity == 81 && order.FuturePlanned == 4
+                && Math.Abs(current.LoadedWeightKg.Value - 42) < 1e-8 && Math.Abs(current.WeightKg - 44) < 1e-8
+                && current.Profiles.Last().Layer == 2,
+                "Undrawn excess must respect physical multiplicity and Double without double-counting remaining demand.");
+
+            // A width warning must not hide unrelated failures.
+            var failed = recorded.Baskets.Single();
+            failed.LayoutLayers[0].Notice = "No comb remains within the configured limit.";
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets.All(basket => basket.SourceBasketId == 0) && result.Notice.Contains("cannot be continued"),
+                "Comb/height failures must still block continuation even when a width warning is also present.");
+            failed.LayoutLayers[0].Notice = null;
+            failed.WeightAvailable = false;
+            result = Build(rules, profile, new[] { order }, null, recorded);
+            Check(result.Plan.Baskets.All(basket => basket.SourceBasketId == 0) && result.Notice.Contains("cannot be continued"),
+                "Unknown recorded weight must still block continuation.");
         }
     }
 }
