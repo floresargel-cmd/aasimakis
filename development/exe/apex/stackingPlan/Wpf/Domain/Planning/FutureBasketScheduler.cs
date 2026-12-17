@@ -221,8 +221,9 @@ namespace ApexStackPlan.Wpf
                 return new FutureSchedule { Plan = plan, Notice = "No outstanding scheduled production." };
             }
 
-            var first = queue[0];
-            var seed = recorded.Baskets.FirstOrDefault(basket => basket.Profiles.Any(profile => profile.So == first.So && profile.Die == first.Die));
+            // The repository supplies only the active basket. Its existing load
+            // remains the starting point even when production has moved to another SO/die.
+            var seed = recorded.Baskets.FirstOrDefault();
             var current = NewBasket(1);
             // A recorded width mismatch is a drawing warning, not a reason to
             // discard the active basket. Other placement/metadata failures still block continuation.

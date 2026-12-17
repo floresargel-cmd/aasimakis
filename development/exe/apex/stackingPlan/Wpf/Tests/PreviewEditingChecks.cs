@@ -199,7 +199,26 @@ namespace ApexStackPlan.Wpf
             };
             unassigned(await calculate(new PreviewEdits())); // Active job has no LAYER basket.
             context.CurrentBasketId = 94;
-            unassigned(await calculate(new PreviewEdits())); // Same basket number, older saw-job instance.
+            var carried = await calculate(new PreviewEdits());
+            Check(carried.Future.Plan.Baskets[0].SourceBasketId == 94
+                && carried.Future.Plan.Baskets[0].Profiles.Any(profile => profile.IsRecorded),
+                "The active basket must retain contents from an earlier saw-job instance.");
+            row.So = "97596-1-1";
+            context.Destinations["97596-1"] = "HCA";
+            carried = await calculate(new PreviewEdits());
+            var carriedBasket = carried.Future.Plan.Baskets[0];
+            Check(carriedBasket.SourceBasketId == 94
+                && carriedBasket.Profiles.First().IsRecorded && carriedBasket.Profiles.First().So == row.So
+                && carriedBasket.Profiles.Any(profile => !profile.IsRecorded && profile.So == order.So)
+                && carried.Orders[0].FuturePlanned == 2,
+                "A different recorded SO must remain in the active basket before adding current production.");
+            var rotated = new PreviewEdits();
+            rotated.Profiles[101] = new ProfilePreviewSettings { Angle = 90 };
+            var edited = await calculate(rotated);
+            Check(edited.Future.Plan.Baskets[0].SourceBasketId == 94
+                && edited.Future.Plan.Baskets[0].Profiles.Any(profile => profile.IsRecorded && profile.So == row.So),
+                "Preview edits must preserve the active basket's different SO.");
+            row.So = order.So;
             row.SawJobId = 200;
             var continued = await calculate(new PreviewEdits());
             Check(continued.Future.Plan.Baskets[0].SourceBasketId == 94

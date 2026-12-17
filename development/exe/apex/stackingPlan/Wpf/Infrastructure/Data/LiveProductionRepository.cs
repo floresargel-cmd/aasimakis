@@ -337,7 +337,7 @@ WITH limitedRecent AS (
  GROUP BY basket_id ORDER BY MAX(id) DESC
 ), activeBasket AS (
  SELECT TOP(1) basket_id FROM dbo.LayerSummary
- WHERE pressnum=@press AND sawjob=@currentSawJobId AND basket_id=@currentBasketId AND basket_id>0
+ WHERE pressnum=@press AND basket_id=@currentBasketId AND basket_id>0
  ORDER BY id DESC
 ), recent AS (
  SELECT basket_id,lastId FROM limitedRecent
@@ -744,11 +744,10 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                         profile => string.Equals(profile.So?.Trim(), order.So?.Trim(), StringComparison.OrdinalIgnoreCase) && profile.Die == order.Die))?.Number;
                 }
                 var seed = edits.Profiles.Count > 0 ? NestedRecordedLayout.Build(layers, context.CapturedAt, outlines, rules, token) : plan;
-                // Only the active saw-job instance can establish a current basket.
-                // Historical SO/die matches remain available in the recorded view.
+                // CurrentBasketId comes from the active saw job's latest LAYER.
+                // Keep that basket's full load, including contents from earlier SOs/jobs.
                 seed = new PlanSnapshot { Baskets = seed.Baskets.Where(basket => basket.Number == context.CurrentBasketId
-                    && context.CurrentSawJobId > 0 && layers.Any(row => row.Basket == basket.Number
-                        && row.SawJobId == context.CurrentSawJobId)).ToList() };
+                    && context.CurrentSawJobId > 0).ToList() };
                 var future = new FutureBasketScheduler(rules).Build(orders, outlines, seed, context.Destinations, context.CapturedAt, token);
                 BasketDisplayLabels.Attach(future.Plan, layers.Where(row => row.Basket == future.Plan.Baskets.FirstOrDefault()?.SourceBasketId));
                 LegacyDrawingColors.Apply(plan, orders);
