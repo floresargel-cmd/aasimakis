@@ -94,6 +94,7 @@ namespace ApexStackPlan.Wpf
         {
             get; set;
         }
+        public string PlannedLocations { get; set; }
         public string SpacerSummary
         {
             get; set;
@@ -737,18 +738,23 @@ SELECT basket_id,Ln_basket+1,soNum,die,total_pcs FROM matched WHERE rn=1 AND Ln_
                     order.SpacerSummary = LegacySpacerSelection.Summary(outlines[order.Die], order.LengthMm, order.DoubleLength);
                 }
                 double drawingSeconds = watch.Elapsed.TotalSeconds;
-                var plan = NestedRecordedLayout.Build(layers, context.CapturedAt, baseline, rules, token);
+                var plan = NestedRecordedLayout.Build(layers, context.CapturedAt, baseline, rules, token, fillToCapacity: false);
+                foreach (var basket in plan.Baskets) { basket.UseRecordedPieceColors = true; }
                 foreach (var order in orders)
                 {
                     order.RecordedBasketNumber = plan.Baskets.FirstOrDefault(basket => basket.Profiles.Any(
                         profile => string.Equals(profile.So?.Trim(), order.So?.Trim(), StringComparison.OrdinalIgnoreCase) && profile.Die == order.Die))?.Number;
                 }
-                var seed = edits.Profiles.Count > 0 ? NestedRecordedLayout.Build(layers, context.CapturedAt, outlines, rules, token) : plan;
+                // Capacity previews are useful in recorded view, but only actual
+                // placements may occupy space when continuing the active basket.
+                var seed = NestedRecordedLayout.Build(layers.Where(row => row.Basket == context.CurrentBasketId),
+                    context.CapturedAt, outlines, rules, token, fillToCapacity: false);
                 // CurrentBasketId comes from the active saw job's latest LAYER.
                 // Keep that basket's full load, including contents from earlier SOs/jobs.
                 seed = new PlanSnapshot { Baskets = seed.Baskets.Where(basket => basket.Number == context.CurrentBasketId
                     && context.CurrentSawJobId > 0).ToList() };
                 var future = new FutureBasketScheduler(rules).Build(orders, outlines, seed, context.Destinations, context.CapturedAt, token);
+                foreach (var basket in future.Plan.Baskets) { basket.UseRecordedPieceColors = true; }
                 BasketDisplayLabels.Attach(future.Plan, layers.Where(row => row.Basket == future.Plan.Baskets.FirstOrDefault()?.SourceBasketId));
                 LegacyDrawingColors.Apply(plan, orders);
                 LegacyDrawingColors.Apply(future.Plan, orders);

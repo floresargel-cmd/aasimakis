@@ -224,6 +224,13 @@ namespace ApexStackPlan.Wpf
             Check(continued.Future.Plan.Baskets[0].SourceBasketId == 94
                 && continued.Future.Plan.Baskets[0].Profiles.Any(profile => profile.IsRecorded)
                 && continued.Orders[0].FuturePlanned == 2, "A basket belonging to the active saw job must still be continued.");
+            Check(continued.Future.Plan.Baskets[0].Profiles.Where(profile => profile.IsRecorded).Sum(profile => profile.PhysicalProfileCount) == 28
+                && continued.Future.Plan.Baskets[0].Profiles.Where(profile => !profile.IsRecorded).All(profile => profile.Layer == 2)
+                && continued.RecordedBaskets.Baskets[0].Profiles[0].PhysicalProfileCount == 28
+                && continued.Future.Plan.Baskets[0].UseRecordedPieceColors
+                && continued.Orders[0].PlannedLocations.Contains("Current basket 94: L2 +2 pcs")
+                && continued.Future.Plan.Baskets[0].CapacityReferences.Sum(reference => reference.Pieces) > 0,
+                "Repository continuation must show actual placements, all future additions and their basket/layer assignment.");
             context.CurrentBasketId = 95;
             unassigned(await calculate(new PreviewEdits())); // Active basket has not reached LayerSummary yet.
             context.CurrentBasketId = 0;

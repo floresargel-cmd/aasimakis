@@ -131,7 +131,7 @@ namespace ApexStackPlan.Wpf
             };
         }
 
-        private int Add(BasketSnapshot basket, ProductionOrder order, ProfileDrawing profile, int requested)
+        private int Add(BasketSnapshot basket, ProductionOrder order, ProfileDrawing profile, int requested, int remainingPieces)
         {
             double unitWeight = PieceWeight(order.LengthMm, order.LinearDensity, order.DoubleLength);
             basket.WeightKg = BasketWeight(basket, rules);
@@ -141,7 +141,8 @@ namespace ApexStackPlan.Wpf
             }
 
             var layer = basket.LayoutLayers.LastOrDefault();
-            if (layer == null || order.OnNextLayer || (profile.InComb && layer.Comb == 0))
+            bool recordedLayer = layer != null && basket.Profiles.Any(p => p.IsRecorded && p.Layer == layer.Layer);
+            if (layer == null || recordedLayer || order.OnNextLayer || (profile.InComb && layer.Comb == 0))
             {
                 var created = engine.CreateLayer(basket.LayoutLayers.Count + 1, profile, layer, false);
                 if (created.Notice != null)
@@ -174,8 +175,14 @@ namespace ApexStackPlan.Wpf
                 return 0;
             }
 
+            return RecordPlacement(basket, order, profile, layer, placed, unitWeight, remainingPieces);
+        }
+
+        private int RecordPlacement(BasketSnapshot basket, ProductionOrder order, ProfileDrawing profile,
+            LayerPlacement layer, PlacementResult placed, double unitWeight, int remainingPieces)
+        {
             layer.ProfileWeightKg += placed.Drawn * unitWeight;
-            int pieces = LegacyProductionRules.Product(placed.Drawn, LegacyProductionRules.Multiplier(profile.Multiplicity, order.DoubleLength));
+            int pieces = Math.Min(remainingPieces, LegacyProductionRules.Product(placed.Drawn, LegacyProductionRules.Multiplier(profile.Multiplicity, order.DoubleLength)));
             basket.Profiles.Add(new ProfileSnapshot
             {
                 CalculationSafetyLimit = placed.CalculationSafetyLimit,
@@ -202,7 +209,28 @@ namespace ApexStackPlan.Wpf
                 throw new InvalidOperationException("The calculated basket exceeds its configured weight limit.");
             }
 
-            return placed.Drawn;
+            return pieces;
+        }
+
+        private void AttachCapacityReferences(BasketSnapshot basket)
+        {
+            if (basket.SourceBasketId <= 0) { return; }
+            basket.CapacityReferences = new List<LayerCapacityReference>();
+            foreach (var layer in basket.LayoutLayers)
+            {
+                var recorded = basket.Profiles.LastOrDefault(p => p.IsRecorded && p.Layer == layer.Layer);
+                if (recorded == null || layer.LastProfile?.Outline == null || !string.IsNullOrEmpty(layer.Notice)) { continue; }
+                // Extend a copy for drawing only. These outlines never enter Profiles,
+                // layer occupancy, weights, production counters or equipment plans.
+                var copy = CopyLayer(layer);
+                var placed = engine.AddProfiles(copy, layer.Die, layer.LastProfile, 5000);
+                if (placed.Drawn <= 0) { continue; }
+                basket.CapacityReferences.Add(new LayerCapacityReference {
+                    Layer = layer.Layer, Die = recorded.Die, So = recorded.So,
+                    Pieces = LegacyProductionRules.Product(placed.Drawn, Math.Max(1, recorded.PhysicalMultiplicity)),
+                    Outline = placed.Outline, Bounds = placed.Bounds
+                });
+            }
         }
 
         public FutureSchedule Build(IReadOnlyList<ProductionOrder> queue, IReadOnlyDictionary<int, ProfileDrawing> drawings,
@@ -214,6 +242,7 @@ namespace ApexStackPlan.Wpf
             {
                 queue[i].FuturePlanned = 0;
                 queue[i].PlanningNotice = "";
+                queue[i].PlannedLocations = "";
                 queue[i].DrawingColor = LegacyDrawingColors.OrderColor(i);
             }
             if (queue.Count == 0)
@@ -311,59 +340,23 @@ namespace ApexStackPlan.Wpf
                 }
 
                 int multiplier = LegacyProductionRules.Multiplier(profile.Multiplicity, order.DoubleLength);
-                int nominal = engine.PlannedLayerQuantity(profile, multiplier), actual = nominal;
-                while (remaining >= nominal && blocked == null)
+                while (remaining > 0 && blocked == null)
                 {
                     token.ThrowIfCancellationRequested();
-                    int added = Add(current, order, profile, actual);
-                    if (added > 0 && added < actual)
-                    {
-                        actual = added;
-                    }
-
+                    int requested = (int)Math.Ceiling((double)remaining / multiplier);
+                    int added = Add(current, order, profile, requested, remaining);
                     if (added <= 0)
                     {
-                        if (!nextBasket())
-                        {
-                            break;
-                        }
-
-                        added = Add(current, order, profile, actual);
+                        if (!nextBasket()) { break; }
+                        added = Add(current, order, profile, requested, remaining);
                         if (added <= 0)
                         {
                             blocked = "The next order cannot fit an empty basket under the saved layout and weight limits.";
                             break;
                         }
                     }
-                    int pieces = LegacyProductionRules.Product(added, multiplier);
-                    order.FuturePlanned = checked(order.FuturePlanned + pieces);
-                    remaining = Math.Max(0, remaining - pieces);
-                }
-                if (remaining > 0 && blocked == null)
-                {
-                    int added = Add(current, order, profile, (int)Math.Ceiling((double)remaining / multiplier));
-                    if (added <= 0 && nextBasket())
-                    {
-                        added = Add(current, order, profile, (int)Math.Ceiling((double)remaining / multiplier));
-                    }
-
-                    if (added <= 0)
-                    {
-                        if (blocked == null)
-                        {
-                            blocked = "The remainder cannot fit an empty basket under the saved limits.";
-                        }
-                    }
-                    else
-                    {
-                        order.FuturePlanned = checked(order.FuturePlanned + LegacyProductionRules.Product(added, multiplier));
-                        // Legacy makes only one successful remainder call. Report a
-                        // partial remainder explicitly instead of silently losing it.
-                        if (order.FuturePlanned < order.Remaining)
-                        {
-                            order.PlanningNotice = "The legacy remainder pass leaves pieces unscheduled.";
-                        }
-                    }
+                    order.FuturePlanned = checked(order.FuturePlanned + added);
+                    remaining -= added;
                 }
             }
             if (blocked != null)
@@ -375,11 +368,22 @@ namespace ApexStackPlan.Wpf
             {
                 if (order.FutureUnplanned > 0 && string.IsNullOrEmpty(order.PlanningNotice))
                 {
-                    order.PlanningNotice = blocked ?? "Not scheduled by the legacy remainder pass.";
+                    order.PlanningNotice = blocked ?? "Not scheduled within the available basket limits.";
                 }
             }
 
             plan.Baskets.RemoveAll(basket => basket.Profiles.Count == 0);
+            foreach (var basket in plan.Baskets) { AttachCapacityReferences(basket); }
+            foreach (var order in queue)
+            {
+                order.PlannedLocations = string.Join(Environment.NewLine, plan.Baskets.Select(basket => new {
+                    basket.Title,
+                    Profiles = basket.Profiles.Where(profile => !profile.IsRecorded && (order.Id > 0
+                        ? profile.ProductionId == order.Id : profile.So == order.So && profile.Die == order.Die)).ToList()
+                }).Where(item => item.Profiles.Count > 0).Select(item => item.Title + ": "
+                    + string.Join(", ", item.Profiles.GroupBy(profile => profile.Layer).OrderBy(group => group.Key)
+                        .Select(group => "L" + group.Key + " +" + group.Sum(profile => (long)profile.Quantity).ToString("N0"))) + " pcs"));
+            }
             plan.Validate();
             int unplanned = queue.Sum(order => order.FutureUnplanned);
             if (unplanned > 0)

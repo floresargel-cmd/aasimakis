@@ -158,6 +158,10 @@ namespace ApexStackPlan.Wpf
             {
                 bounds.Union(profile.DrawingBounds);
             }
+            if (basket.CapacityReferences != null)
+            {
+                foreach (var reference in basket.CapacityReferences) { bounds.Union(reference.Bounds); }
+            }
 
             if (!basket.IsSchematic || basket.LayoutRules != null)
             {
@@ -403,6 +407,13 @@ namespace ApexStackPlan.Wpf
                 }
             }
 
+            if (basket.CapacityReferences != null)
+            {
+                foreach (var reference in basket.CapacityReferences)
+                {
+                    DrawProjected(dc, projection, null, LegacyDrawingColors.BrushFor("#1D8BD1"), 0.9, reference.Outline);
+                }
+            }
             foreach (var profile in basket.Profiles)
             {
                 if (profile.ColorRuns != null && profile.ColorRuns.Count > 0)

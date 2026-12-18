@@ -101,7 +101,8 @@
        <TextBlock Text="{Binding LengthDisplay}" Style="{StaticResource SmallLabel}" Margin="0,9,0,0"/>
        <TextBlock Text="{Binding SpacerSummary}" Foreground="#617693" FontSize="11" Margin="0,5,0,0"/>
        <TextBlock Text="{Binding PreviewSummary}" Foreground="#007FA8" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"/>
-       <TextBlock Text="{Binding PlanningSummary}" Foreground="#617693" FontSize="11" Margin="0,5,0,0" ToolTip="{Binding PlanningNotice}"/></StackPanel><local:ProductionDetailsPanel x:Name="OrderDetailFields" DataContext="{Binding DetailsDraft}"/>
+       <TextBlock Text="{Binding PlanningSummary}" Foreground="#617693" FontSize="11" Margin="0,5,0,0" ToolTip="{Binding PlanningNotice}"/>
+       <TextBlock Text="{Binding PlannedLocations}" Foreground="#007FA8" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"/></StackPanel><local:ProductionDetailsPanel x:Name="OrderDetailFields" DataContext="{Binding DetailsDraft}"/>
       </StackPanel><DataTemplate.Triggers><DataTrigger Binding="{Binding DetailsDraft.IsExpanded}" Value="True"><Setter TargetName="CompactOrderSummary" Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding IsSnapshot}" Value="True"><Setter TargetName="OrderDetailFields" Property="Visibility" Value="Collapsed"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
      </ListBox>
     </DockPanel>

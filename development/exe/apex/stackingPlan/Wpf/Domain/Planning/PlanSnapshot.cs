@@ -8,6 +8,14 @@ using System.Windows.Media;
 
 namespace ApexStackPlan.Wpf
 {
+    internal sealed class LayerCapacityReference
+    {
+        internal int Layer, Die, Pieces;
+        internal string So;
+        internal Geometry Outline;
+        internal System.Windows.Rect Bounds;
+    }
+
     [DataContract]
     public sealed class PlanSnapshot
     {
@@ -184,6 +192,8 @@ namespace ApexStackPlan.Wpf
         {
             get; set;
         }
+        internal bool UseRecordedPieceColors { get; set; }
+        internal List<LayerCapacityReference> CapacityReferences { get; set; }
         public string DrawingTitle
         {
             get

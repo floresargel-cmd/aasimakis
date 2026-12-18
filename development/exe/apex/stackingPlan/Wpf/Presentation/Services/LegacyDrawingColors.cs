@@ -119,6 +119,7 @@ namespace ApexStackPlan.Wpf
                     {
                         original = originalColors[key(first.So, first.Die)];
                     }
+                    if (basket.UseRecordedPieceColors) { original = "#1D8BD1"; }
                     // Seeded recorded groups and new placements for the same SO
                     // are handled together below, regardless of their source ID.
                     long actual = BasketDisplayLabels.ActualQuantity(basket, group.Key.Layer, group);
@@ -151,7 +152,9 @@ namespace ApexStackPlan.Wpf
                         string previous = null;
                         for (int i = 0; i < geometry.Children.Count; i++, matchingIndex++)
                         {
-                            string color = ProfileColor(profile.Color, drawn, actual, matchingIndex, multiplier);
+                            string color = basket.UseRecordedPieceColors
+                                ? (matchingIndex < (actual + multiplier - 1) / multiplier ? "#006400" : "#1D8BD1")
+                                : ProfileColor(profile.Color, drawn, actual, matchingIndex, multiplier);
                             if (color != previous)
                             {
                                 runGeometry = new GeometryGroup { FillRule = geometry.FillRule, Transform = geometry.Transform };

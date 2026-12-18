@@ -9,7 +9,7 @@ namespace ApexStackPlan.Wpf
 {
     public static class NestedRecordedLayout
     {
-        public static PlanSnapshot Build(IEnumerable<RecordedLayer> rows, DateTime capturedAt, IReadOnlyDictionary<int, ProfileDrawing> drawings, LayoutRules rules, CancellationToken token = default(CancellationToken))
+        public static PlanSnapshot Build(IEnumerable<RecordedLayer> rows, DateTime capturedAt, IReadOnlyDictionary<int, ProfileDrawing> drawings, LayoutRules rules, CancellationToken token = default(CancellationToken), bool fillToCapacity = true)
         {
             var plan = new PlanSnapshot { SchemaVersion = 1, CapturedAt = capturedAt.ToString("yyyy-MM-dd HH:mm:ss"), Baskets = new List<BasketSnapshot>() };
             var engine = new LegacyLayoutEngine(rules);
@@ -41,6 +41,13 @@ namespace ApexStackPlan.Wpf
                     drawings.TryGetValue(positive[0].Die, out first);
                     var layer = first != null && first.Outline != null ? engine.CreateLayer(recorded.Key, first, previous)
                         : new LayerPlacement { Layer = recorded.Key, BaseHeight = previous == null ? rules.FirstLayerHeight : previous.TotalHeight(rules.SpacerThickness), Notice = "DXF unavailable; comb and nesting cannot be calculated for this layer." };
+                    // Preserve the recorded view's inferred vertical layout while
+                    // seeding only actual horizontal placements. Re-inferring support
+                    // from a partial quantity invents comb gaps in an existing load.
+                    // Use a separate capacity layer so true profile/support failures
+                    // and saved in-comb mode still follow the original layout rules.
+                    var supportLayer = !fillToCapacity && first?.Outline != null
+                        ? engine.CreateLayer(recorded.Key, first, previous) : null;
                     item.LayoutLayers.Add(layer);
                     foreach (var row in positive)
                     {
@@ -58,28 +65,24 @@ namespace ApexStackPlan.Wpf
 
                         if (profile?.Outline != null)
                         {
-                            int requested = Math.Max(row.Quantity, engine.PlannedLayerQuantity(profile, multiplicity));
-                            int byWeight = item.WeightAvailable ? (int)Math.Max(0, Math.Min(int.MaxValue, (rules.MaxBasketWeight - item.WeightKg - profile.Spacers.Count(value => value) * rules.SpacerWeight) / unitWeight)) : requested;
-                            if (item.WeightAvailable && unitWeight + item.WeightKg > rules.MaxBasketWeight)
+                            int recordedPhysical = (int)Math.Ceiling((double)row.Quantity / multiplicity);
+                            int requested = fillToCapacity
+                                ? Math.Max(recordedPhysical, engine.PlannedLayerQuantity(profile, multiplicity)) : recordedPhysical;
+                            if (supportLayer != null)
                             {
-                                byWeight = 0;
+                                engine.AddProfiles(supportLayer, row.Die, profile,
+                                    Math.Max(recordedPhysical, engine.PlannedLayerQuantity(profile, multiplicity)));
                             }
-
-                            placed = engine.AddProfiles(layer, row.Die, profile, Math.Min(requested, byWeight));
+                            // Recorded contents already exist. Weight limits constrain future
+                            // additions, not whether those contents can be displayed. Optional
+                            // capacity outlines must never consume the recorded weight budget.
+                            placed = engine.AddProfiles(layer, row.Die, profile, requested);
                             if (weightKnown)
                             {
-                                // Retain the calculated fill reservation, but never omit
-                                // recorded physical profiles merely because they cannot be drawn.
-                                double recordedPhysical = Math.Ceiling((double)row.Quantity / multiplicity);
-                                layer.ProfileWeightKg += Math.Max(placed.Drawn, recordedPhysical) * unitWeight;
+                                layer.ProfileWeightKg += recordedPhysical * unitWeight;
                             }
 
                             item.WeightKg = FutureBasketScheduler.BasketWeight(item, rules);
-                            if (byWeight == 0 && requested > 0)
-                            {
-                                placed.Notice = "Recorded contents exceed the calculated basket weight allowance.";
-                                layer.Notice = placed.Notice;
-                            }
                         }
                         else
                         {
@@ -138,7 +141,7 @@ namespace ApexStackPlan.Wpf
                             Color = notice != null ? "#C77712" : LegacyProductionRules.Product(placed.Drawn, multiplicity) == row.Quantity ? "#CCAA00" : LegacyProductionRules.Product(placed.Drawn, multiplicity) > row.Quantity ? "#006400" : "#8B0000"
                         });
                     }
-                    previous = layer;
+                    previous = supportLayer ?? layer;
                 }
                 item.LayoutNotice = string.Join(" ", notices.Distinct());
                 if (item.Profiles.Count > 0)

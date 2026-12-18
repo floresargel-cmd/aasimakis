@@ -277,6 +277,18 @@ namespace ApexStackPlan.Wpf
             {
                 _viewModel.BasketSubtitleText = "Calculated profile positions · Current saved basket spacers";
             }
+            if (basket?.IsPlanned == true && basket.UseRecordedPieceColors)
+            {
+                _viewModel.BasketSubtitleText = "Recorded + planned layers";
+                _viewModel.DetailsText = "Green: recorded · Blue gaps: capacity reference only (not counted) · Future layers: "
+                    + basket.Profiles.Where(profile => !profile.IsRecorded).Sum(profile => (long)profile.Quantity).ToString("N0")
+                    + " planned pieces in this basket."
+                    + (string.IsNullOrEmpty(basket.LayoutNotice) ? "" : " " + basket.LayoutNotice);
+            }
+            else if (basket?.IsRecorded == true)
+            {
+                _viewModel.BasketSubtitleText = "Actual recorded layers";
+            }
 
             if (e != null && basket != null)
             {

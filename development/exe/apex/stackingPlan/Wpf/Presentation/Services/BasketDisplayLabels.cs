@@ -80,12 +80,15 @@ namespace ApexStackPlan.Wpf
             foreach (var group in basket.Profiles.Where(profile => profile.Layer == layer).GroupBy(profile => new { profile.So, profile.Die }))
             {
                 long drawn = group.Sum(profile => (long)(basket.LayoutRules != null ? profile.DrawnPieces : profile.Quantity));
+                drawn += basket.CapacityReferences?.Where(reference => reference.Layer == layer
+                    && reference.So == group.Key.So && reference.Die == group.Key.Die).Sum(reference => (long)reference.Pieces) ?? 0;
                 long actual = ActualQuantity(basket, layer, group);
                 bool useActual = actual > 0 && (basket.IsRecorded || (basket.IsPlanned && basket.PlanSequence == 1));
                 quantities.Add(drawn.ToString("N0", CultureInfo.CurrentCulture) + (useActual ? " (" + actual.ToString("N0", CultureInfo.CurrentCulture) + ")" : ""));
                 if (firstGroup)
                 {
                     result.Color = useActual ? (drawn == actual ? "#CCAA00" : drawn > actual ? "#006400" : "#8B0000") : group.First().Color ?? "#0066CC";
+                    if (basket.UseRecordedPieceColors) { result.Color = useActual ? "#006400" : "#1D8BD1"; }
                 }
 
                 firstGroup = false;
