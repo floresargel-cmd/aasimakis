@@ -241,6 +241,70 @@ VALUES(1,86,0,1160,'97585-1-1',6508,46),(1,86,1,1161,'97585-1-1',6508,38),
                     }
                 }
             }
+            await VerifySharedBasketReadAsync(source);
+        }
+
+        private static async Task VerifySharedBasketReadAsync(string source)
+        {
+            var builder = new SqlConnectionStringBuilder(source);
+            if (builder.DataSource != @"(localdb)\MSSQLLocalDB" || !builder.InitialCatalog.StartsWith("ApexStackPlanSaveChecks_", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Shared basket checks require isolated LocalDB.");
+            }
+            await Execute(source, @"DELETE dbo.LayerSummary; DELETE dbo.epicsProduction2;
+INSERT dbo.epicsProduction2(soNum,die,pressNum,productionOrder,status,totalQuantity,length,linearDencity)
+VALUES('97622-1-2',5663,1,12,1,62,3620,0.5),('97636-1-2',6647,1,13,0,56,3620,0.5);
+INSERT dbo.LayerSummary(pressnum,basket_id,Ln_basket,layer,sonum,dienumber,total_pcs,sawjob)
+VALUES(1,89,0,1037,'old-load',5520,51,36459),(1,89,1,1038,'old-load',5520,54,36459),
+(1,88,0,1100,'separator',1,1,36560),
+(1,89,0,1046,'97622-1-2',5663,18,36561),(1,89,0,1046,'97622-1-2',5663,16,36561),
+(1,89,1,1047,'97622-1-2',5663,14,36561),(1,89,2,1048,'97622-1-2',5663,12,36561),
+(1,89,0,1049,'97636-1-2',6647,14,36562),(1,89,1,1050,'97636-1-2',6647,14,36562),
+(1,89,2,1051,'97636-1-2',6647,0,36562),(2,89,0,2000,'other-press',1,99,36563),
+(1,90,0,1165,'later-basket',1,1,36564);");
+            var rows = new List<RecordedLayer>();
+            using (var connection = new SqlConnection(source))
+            {
+                await connection.OpenAsync();
+                using (var command = new SqlCommand(LiveProductionRepository.RecordedSql, connection))
+                {
+                    command.Parameters.AddWithValue("@press", 1);
+                    command.Parameters.AddWithValue("@currentJob", "97636-1-2");
+                    command.Parameters.AddWithValue("@currentBasketId", 89);
+                    command.Parameters.AddWithValue("@basketLimit", 1);
+                    using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync())
+                        {
+                            if (reader.GetInt32(0) != 89) { continue; }
+                            rows.Add(new RecordedLayer { Basket = reader.GetInt32(0), Layer = reader.GetInt32(1),
+                                So = reader.GetString(2), Die = reader.GetInt32(3), Quantity = reader.GetInt32(4),
+                                LengthMm = reader.GetInt32(6), LinearDensity = Convert.ToDouble(reader.GetValue(7)),
+                                SawJobId = reader.GetInt32(8) });
+                        }
+                    }
+                }
+            }
+            Check(rows.Select(row => row.Layer).SequenceEqual(new[] { 1, 2, 3, 4, 5 })
+                && rows.Select(row => row.Quantity).SequenceEqual(new[] { 16, 14, 12, 14, 14 }),
+                "A shared basket must retain both jobs in physical layer order, use the latest revision and exclude old loads, empty layers and other presses.");
+            var drawing = LayoutChecks.Profile(new[] { new System.Windows.Point(0, 0), new System.Windows.Point(20, 0),
+                new System.Windows.Point(20, 10), new System.Windows.Point(0, 10) });
+            var rules = new LayoutRules { LayerWidth = 1000 };
+            var drawings = new Dictionary<int, ProfileDrawing> { { 5663, drawing }, { 6647, drawing } };
+            var plan = NestedRecordedLayout.Build(rows, DateTime.Now, drawings, rules, fillToCapacity: false);
+            var basket = plan.Baskets.Single();
+            Check(basket.LayoutLayers.Count == 5 && basket.Profiles.Sum(profile => profile.DrawnPieces) == 70
+                && basket.Profiles.Take(3).All(profile => profile.So == "97622-1-2")
+                && basket.LayoutLayers.Zip(basket.LayoutLayers.Skip(1), (lower, upper) => lower.BaseHeight < upper.BaseHeight).All(value => value),
+                "Both jobs must draw on separate, vertically ordered layers.");
+            basket.IsPlanned = true;
+            basket.PlanSequence = 1;
+            basket.Profiles.Add(new ProfileSnapshot { So = "97636-1-2", Die = 6647, Layer = 6, Quantity = 14 });
+            BasketDisplayLabels.Attach(plan, rows);
+            Check(basket.ReportedLayers[4].Single().Quantity == 14 && basket.ReportedLayers[5].Single().Quantity == 14
+                && !basket.ReportedLayers.ContainsKey(6),
+                "Current-job comparisons must follow its physical layers without leaking onto future additions.");
         }
 
         private static async Task<int[]> ReadActiveSawJobAsync(string source)

@@ -346,21 +346,23 @@ WITH limitedRecent AS (
  SELECT s.basket_id,MAX(s.id) FROM dbo.LayerSummary s INNER JOIN activeBasket a ON a.basket_id=s.basket_id
  WHERE s.pressnum=@press GROUP BY s.basket_id
 ), cycleStart AS (
- SELECT s.basket_id,MAX(s.[layer]) firstLayer
- FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
- WHERE s.pressnum=@press AND s.Ln_basket=0
- GROUP BY s.basket_id
+ -- Ln_basket restarts for each saw job, including jobs sharing a load.
+ -- A basket's latest run starts after the press last used another basket.
+ SELECT r.basket_id,ISNULL(MAX(s.id),0) previousId
+ FROM recent r LEFT JOIN dbo.LayerSummary s ON s.pressnum=@press
+ AND s.basket_id>0 AND s.basket_id<>r.basket_id AND s.id<r.lastId
+ GROUP BY r.basket_id
 ), latest AS (
- SELECT s.basket_id,s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,s.sawjob,r.lastId,
+ SELECT s.basket_id,s.[layer],s.Ln_basket,s.sonum,s.dienumber,s.total_pcs,s.sawjob,r.lastId,
  ROW_NUMBER() OVER (PARTITION BY s.basket_id,s.[layer],s.sonum,s.dienumber ORDER BY s.id DESC) rn
  FROM dbo.LayerSummary s INNER JOIN recent r ON s.basket_id=r.basket_id
- INNER JOIN cycleStart cycle ON s.basket_id=cycle.basket_id AND s.[layer]>=cycle.firstLayer
+ INNER JOIN cycleStart cycle ON s.basket_id=cycle.basket_id AND s.id>cycle.previousId
  WHERE s.pressnum=@press
 )
-SELECT s.basket_id,s.Ln_basket+1,s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0),ISNULL(s.sawjob,0) FROM latest s
+SELECT s.basket_id,CONVERT(int,DENSE_RANK() OVER(PARTITION BY s.basket_id ORDER BY s.[layer])),s.sonum,s.dienumber,s.total_pcs,ISNULL(ep.doubleLength,0),ISNULL(ep.length,0),ISNULL(ep.linearDencity,0),ISNULL(s.sawjob,0) FROM latest s
 OUTER APPLY (SELECT TOP(1) doubleLength,length,linearDencity FROM dbo.epicsProduction2 WHERE pressNum=@press AND die=s.dienumber AND LTRIM(RTRIM(soNum))=LTRIM(RTRIM(s.sonum)) ORDER BY tid DESC) ep
 WHERE s.rn=1 AND s.total_pcs>0 AND s.Ln_basket>=0
-ORDER BY s.lastId DESC,s.Ln_basket,s.sonum,s.dienumber;
+ORDER BY s.lastId DESC,s.[layer],s.sonum,s.dienumber;
 
 WITH keys AS (SELECT DISTINCT LTRIM(RTRIM(soNum)) soNum,die FROM dbo.epicsProduction2 WHERE pressNum=@press AND (status=0 OR (@currentJob<>'' AND LTRIM(RTRIM(soNum))=@currentJob))),
 matched AS (

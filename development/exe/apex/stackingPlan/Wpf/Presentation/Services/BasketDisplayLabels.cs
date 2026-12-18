@@ -45,11 +45,18 @@ namespace ApexStackPlan.Wpf
                 }
 
                 int ordinal = 0;
+                bool hasRecordedLayers = order.Any(profile => profile.IsRecorded);
                 foreach (int layer in order.Select(profile => profile.Layer).Distinct().OrderBy(value => value))
                 {
                     ordinal++;
-                    // Qt restarts its layer number at zero when the SO changes.
-                    var actual = recorded.FirstOrDefault(row => row.So == order.Key.So && row.Die == order.Key.Die && row.Layer == ordinal);
+                    // Reconstructed loads use physical layer order across all SOs.
+                    // Future additions must not inherit a recorded comparison.
+                    if (hasRecordedLayers && !order.Any(profile => profile.Layer == layer && profile.IsRecorded))
+                    {
+                        continue;
+                    }
+                    var actual = recorded.FirstOrDefault(row => row.So == order.Key.So && row.Die == order.Key.Die
+                        && row.Layer == (hasRecordedLayers ? layer : ordinal));
                     if (actual == null || actual.Quantity <= 0)
                     {
                         continue;
