@@ -155,6 +155,8 @@ namespace ApexStackPlan.Wpf
                 loadedBasket.WeightKg = 100;
                 var overweightAlert = LiveOperatorAlerts.Build(data).Single(a => a.Key == overweightKey);
                 Check(overweightAlert.Severity == "Error" && overweightAlert.Message.Contains(BasketWeightWarning.Message(loadedBasket)), "Overweight alert and basket banner must use the same loaded-weight calculation and message.");
+                Check(ReferenceEquals(overweightAlert.EvidenceBasket, loadedBasket), "Overweight evidence must be the recorded basket used to calculate the alert.");
+                await VerifyMatchingAttachmentAsync(ini, directory, utc, overweightAlert, report);
                 data.PreviewContext = new ProductionPreviewContext { CurrentBasketId = 114 };
                 Check(!LiveOperatorAlerts.Build(data).Any(a => a.Key == overweightKey), "A historical SO/die match must not raise overweight for the active physical basket.");
                 data.PreviewContext.CurrentBasketId = 115;
@@ -213,9 +215,89 @@ namespace ApexStackPlan.Wpf
                     Check(banner.Visibility == Visibility.Collapsed, "Main banner clears on recovery");
                 }
                 main.Close();
-                File.WriteAllText(report, "PASS: App.config email keys and recipients; error-only email; exact 60-minute global throttle across presses and restarts; failed-send throttling; disabled config; sanitized failure status; deduplication, acknowledgement, resolution/recurrence; current real basket capacity/reference alerts; preview isolation; spacing safety diagnostic; actual loopback SMTP delivery, PNG attachment, SMTP rejection and stalled-send cancellation; main-banner acknowledgement/recovery and alert-history rendering. No production database, PLC or configured email server accessed.");
+                File.WriteAllText(report, "PASS: matching event body/PNG with recorded basket, press, timestamp and overweight message despite a different selected basket and a later alert update; App.config email keys and recipients; error-only email; exact 60-minute global throttle across presses and restarts; failed-send throttling; disabled config; sanitized failure status; deduplication, acknowledgement, resolution/recurrence; current real basket capacity/reference alerts; preview isolation; spacing safety diagnostic; actual loopback SMTP delivery, PNG attachment, SMTP rejection and stalled-send cancellation; main-banner acknowledgement/recovery and alert-history rendering. No production database, PLC or configured email server accessed.");
             }
             finally { Directory.Delete(directory, true); }
+        }
+        private static async Task VerifyMatchingAttachmentAsync(string config, string directory, DateTime utc, OperatorAlert source, string report)
+        {
+            var main = new MainWindow();
+            var selected = main.Drawing.Basket;
+            Check(!ReferenceEquals(selected, source.EvidenceBasket), "Fixture must display a different basket from the error.");
+            // Include visible profile geometry in the independent recorded-basket report.
+            int layer = 0;
+            foreach (var profile in source.EvidenceBasket.Profiles)
+            {
+                profile.Layer = ++layer;
+                profile.Outline = new RectangleGeometry(new Rect(-500, 140 + layer * 80, 1000, 60));
+                profile.Outline.Freeze();
+                profile.Brush = Brushes.Green;
+                profile.DrawnPieces = profile.Quantity;
+                profile.IsProfileOutline = true;
+            }
+            var captured = new TaskCompletionSource<bool>();
+            var release = new TaskCompletionSource<bool>();
+            OperatorAlert notification = null;
+            byte[] attachment = null;
+            string submittedBody = null;
+            byte[] submittedImage = null;
+            Exception captureError = null;
+            using (var service = new OperatorAlertService(config, alert =>
+            {
+                try
+                {
+                    notification = alert;
+                    var view = (Grid)ApplicationScreenshotCapture.CreateAlertView(alert, (FrameworkElement)main.Content);
+                    var header = (TextBlock)view.Children[0];
+                    var drawing = view.Children.OfType<BasketDrawing>().Single();
+                    Check(ReferenceEquals(drawing.Basket, source.EvidenceBasket) && header.Text.Contains(source.Message)
+                        && header.Text.Contains("Press: 1") && header.Text.Contains(alert.Time.ToString("yyyy-MM-dd HH:mm:ss")),
+                        "The image must show the exact reported basket, press, time and message.");
+                    attachment = ApplicationScreenshotCapture.CaptureAlert(alert, (FrameworkElement)main.Content);
+                    File.WriteAllBytes(report + ".matching-attachment.png", attachment);
+                    return attachment;
+                }
+                catch (Exception error) { captureError = error; throw; }
+            }, Path.Combine(directory, "matching"), () => utc, async (settings, body, image, token) =>
+            {
+                captured.SetResult(true);
+                await release.Task;
+                submittedBody = body;
+                submittedImage = image;
+            }))
+            {
+                service.ReplaceScope("layout/", 1, new[] { source });
+                await captured.Task;
+                if (captureError != null) { throw new InvalidOperationException("Matching alert capture failed.", captureError); }
+                Check(notification != null && attachment != null && attachment.Length > 100, "A matching PNG must be captured before SMTP delivery starts.");
+                service.Report(source.Key, "Error", 2, "Another press refreshed while sending");
+                service.Report(source.Key, "Error", 1, "Basket weight changed while sending");
+                release.SetResult(true);
+                await service.Pending;
+                Check(submittedBody.Contains(source.Message) && submittedBody.Contains("Press: 1")
+                    && submittedBody.Contains(notification.Time.ToString("yyyy-MM-dd HH:mm:ss"))
+                    && !submittedBody.Contains("while sending") && submittedImage.SequenceEqual(attachment),
+                    "Asynchronous delivery must keep the original event body and matching image together.");
+                Check(ReferenceEquals(main.Drawing.Basket, selected), "Capturing evidence must preserve the operator's selected basket.");
+                var unavailable = (Grid)ApplicationScreenshotCapture.CreateAlertView(new OperatorAlert { Press = 2, Time = utc, Message = "Other press" });
+                Check(!unavailable.Children.OfType<BasketDrawing>().Any()
+                    && unavailable.Children.OfType<TextBlock>().Any(text => text.Text.Contains("unavailable")),
+                    "Missing evidence must not substitute another press's basket.");
+            }
+            main.Close();
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            try
+            {
+                var settings = AlertEmailSettings.Load(config);
+                settings.Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                var receiver = ReceiveAsync(listener, false);
+                await SmtpAlertTransport.SendAsync(settings, submittedBody, submittedImage, CancellationToken.None);
+                string mime = await receiver;
+                Check(mime.Contains("StackPlan.png") && mime.Replace("\r", "").Replace("\n", "").Contains(Convert.ToBase64String(attachment)),
+                    "The actual SMTP attachment must contain the exact PNG captured for this alert.");
+            }
+            finally { listener.Stop(); }
         }
         private static async Task<string> ReceiveAsync(TcpListener listener, bool reject)
         {

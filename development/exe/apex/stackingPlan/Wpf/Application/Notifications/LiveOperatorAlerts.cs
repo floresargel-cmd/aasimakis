@@ -23,7 +23,10 @@ namespace ApexStackPlan.Wpf
             var futureProfiles = data.Future?.Plan?.Baskets.SelectMany(b => b.Profiles) ?? Enumerable.Empty<ProfileSnapshot>();
             foreach (int die in (data.DrawingSafetyLimits ?? new List<int>()).Concat(liveProfiles.Concat(futureProfiles).Where(p => p.CalculationSafetyLimit).Select(p => p.Die)).Distinct())
             {
-                yield return new OperatorAlert { Key = "layout/spacing/" + die, Severity = "Error", Message = "Drawing/profile spacing calculation exceeded the legacy safety limit · Profile " + die + ". Inspect the profile drawing and spacing." };
+                yield return new OperatorAlert { Key = "layout/spacing/" + die, Severity = "Error",
+                    EvidenceBasket = basket != null && basket.Profiles.Any(p => p.Die == die) ? basket
+                        : data.Future?.Plan?.Baskets.FirstOrDefault(b => b.Profiles.Any(p => p.Die == die)),
+                    Message = "Drawing/profile spacing calculation exceeded the legacy safety limit · Profile " + die + ". Inspect the profile drawing and spacing." };
             }
 
             var loadedBasket = data.PreviewContext != null
@@ -35,6 +38,7 @@ namespace ApexStackPlan.Wpf
                 {
                     Key = "layout/overweight/" + loadedBasket.Number,
                     Severity = "Error",
+                    EvidenceBasket = loadedBasket,
                     Message = "Real Basket ID " + loadedBasket.Number + " · " + BasketWeightWarning.Message(loadedBasket)
                 };
             }
@@ -50,6 +54,7 @@ namespace ApexStackPlan.Wpf
                 {
                     Key = "layout/capacity/" + basket.Number + "/" + profile.So + "/" + profile.Die + "/" + profile.Layer,
                     Severity = "Error",
+                    EvidenceBasket = basket,
                     Message = "Live basket space exceeded · Real Basket ID " + basket.Number + " · SO " + profile.So + " · Profile " + profile.Die + " · Layer " + profile.Layer + " · Live Qty " + profile.Quantity
                     + ". Recorded quantities are retained; inspect the actual basket before continuing."
                 };

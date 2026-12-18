@@ -442,7 +442,8 @@ namespace ApexStackPlan.Wpf
                 ApplicationLog.Configure(filename);
                 ApplicationLog.Info("Loading production connection settings.");
                 liveSettings = ProductionConnectionSettings.Load(filename);
-                UseOperatorAlerts(new OperatorAlertService(filename, () => ApplicationScreenshotCapture.Capture((FrameworkElement)Content)));
+                UseOperatorAlerts(new OperatorAlertService(filename, alert => ApplicationScreenshotCapture.CaptureAlert(alert,
+                    SelectedPress == alert.Press ? (FrameworkElement)Content : null)));
                 operatorUser = null;
                 PressSelector.SelectedIndex = liveSettings.Press - 1;
                 liveRepository = new LiveProductionRepository(liveSettings);

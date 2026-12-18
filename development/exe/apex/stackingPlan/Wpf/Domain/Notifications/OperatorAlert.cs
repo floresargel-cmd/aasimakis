@@ -10,6 +10,7 @@ namespace ApexStackPlan.Wpf
 {
     internal sealed class OperatorAlert
     {
+        internal BasketSnapshot EvidenceBasket { get; set; }
         public DateTime Time
         {
             get; set;

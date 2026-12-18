@@ -11,7 +11,7 @@ namespace ApexStackPlan.Wpf
     internal sealed class OperatorAlertService : IDisposable
     {
         private readonly string filename, directory;
-        private readonly Func<byte[]> capture;
+        private readonly Func<OperatorAlert, byte[]> capture;
         private readonly Func<DateTime> now;
         private readonly Func<AlertEmailSettings, string, byte[], CancellationToken, Task> send;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
@@ -19,7 +19,7 @@ namespace ApexStackPlan.Wpf
         internal readonly List<OperatorAlert> History = new List<OperatorAlert>();
         internal event Action Changed;
         internal Task Pending { get; private set; } = Task.CompletedTask;
-        internal OperatorAlertService(string filename, Func<byte[]> capture, string directory = null, Func<DateTime> now = null,
+        internal OperatorAlertService(string filename, Func<OperatorAlert, byte[]> capture, string directory = null, Func<DateTime> now = null,
             Func<AlertEmailSettings, string, byte[], CancellationToken, Task> send = null)
         {
             this.filename = filename;
@@ -28,7 +28,7 @@ namespace ApexStackPlan.Wpf
             this.send = send ?? SmtpAlertTransport.SendAsync;
             this.directory = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ApexStackPlan.Wpf", "Alerts");
         }
-        internal void Report(string key, string severity, int press, string message)
+        internal void Report(string key, string severity, int press, string message, BasketSnapshot evidenceBasket = null)
         {
             if (disposed)
             {
@@ -49,6 +49,7 @@ namespace ApexStackPlan.Wpf
                 alert.Acknowledged = false;
                 Log(alert);
             }
+            alert.EvidenceBasket = evidenceBasket;
             if (History.Count > 500)
             {
                 History.RemoveAt(History.Count - 1);
@@ -82,7 +83,7 @@ namespace ApexStackPlan.Wpf
 
             foreach (var item in list)
             {
-                Report(item.Key, item.Severity, press, item.Message);
+                Report(item.Key, item.Severity, press, item.Message, item.EvidenceBasket);
             }
         }
         internal void Acknowledge(OperatorAlert selected = null)
@@ -167,14 +168,18 @@ namespace ApexStackPlan.Wpf
                     }
                 }
                 catch { alert.Email = "Not sent · Email interval lock unavailable"; return; }
+                // Capture the event before rendering or starting background delivery.
+                // Later refreshes and selection changes cannot change this email.
+                var notification = new OperatorAlert { Key = alert.Key, Severity = alert.Severity, Press = alert.Press,
+                    Message = alert.Message, Time = now().ToLocalTime(), EvidenceBasket = alert.EvidenceBasket };
                 byte[] screenshot = null;
                 try
                 {
-                    screenshot = capture?.Invoke();
+                    screenshot = capture?.Invoke(notification);
                 }
                 catch { }
-                string body = "Production Stacking Plan WPF\nTime: " + now().ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + "\nWorkstation: " + Environment.MachineName
-                    + "\nPress: " + alert.Press + "\n" + alert.Message + (screenshot == null ? "\nApplication screenshot unavailable." : "");
+                string body = "Production Stacking Plan WPF\nTime: " + notification.Time.ToString("yyyy-MM-dd HH:mm:ss") + "\nWorkstation: " + Environment.MachineName
+                    + "\nPress: " + notification.Press + "\n" + notification.Message + (screenshot == null ? "\nApplication screenshot unavailable." : "");
                 alert.Email = "Sending…";
                 Changed?.Invoke();
                 await Task.Run(() => send(settings, body, screenshot, lifetime.Token));
